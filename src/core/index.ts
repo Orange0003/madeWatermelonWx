@@ -1,7 +1,7 @@
 import { Sprite as SpriteType } from '@pixi/sprite';
 import pixi from '../pixi';
 import b2 from '../box2d';
-import app from '../app';
+import app, { stageScale, offsetX } from '../app';
 import {
   Ratio, Fruits, PositionIterations, VelocityIterations, TimeStep, Height, Width, Gravity,
 } from '../config';
@@ -335,8 +335,8 @@ export const init = () => {
   const getScaleAndLeft = () => {
     if (isWx) {
       return {
-        left: 0,
-        scale: (window.innerWidth || 375) / Width
+        left: offsetX,
+        scale: stageScale
       };
     }
     const left = parseFloat(getComputedStyle(rootElement).marginLeft) || 0;

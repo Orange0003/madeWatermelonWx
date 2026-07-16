@@ -348,10 +348,13 @@ const app = new pixi.Application({
   view: isWx$2 ? window.canvas : void 0,
   context: isWx$2 ? wxWebGLContext : void 0
 });
+let stageScale = 1;
+let offsetX = 0;
+let offsetY = 0;
 if (isWx$2) {
-  const stageScale = Math.min(wxRenderWidth / Width, wxRenderHeight / Height);
-  const offsetX = (wxRenderWidth - Width * stageScale) / 2;
-  const offsetY = (wxRenderHeight - Height * stageScale) / 2;
+  stageScale = Math.min(wxRenderWidth / Width, wxRenderHeight / Height);
+  offsetX = (wxRenderWidth - Width * stageScale) / 2;
+  offsetY = (wxRenderHeight - Height * stageScale) / 2;
   app.stop();
   app.stage.scale.set(stageScale);
   app.stage.position.set(offsetX, offsetY);
@@ -679,8 +682,8 @@ const init = () => {
   const getScaleAndLeft = () => {
     if (isWx2) {
       return {
-        left: 0,
-        scale: (window.innerWidth || 375) / Width
+        left: offsetX,
+        scale: stageScale
       };
     }
     const left = parseFloat(getComputedStyle(rootElement).marginLeft) || 0;
@@ -709,15 +712,15 @@ const init = () => {
   });
   canvas2.addEventListener("mousemove", (event) => {
     if ("ontouchend" in window) return;
-    const { offsetX } = event;
-    currentFruitSprite.x = offsetX;
+    const { offsetX: offsetX2 } = event;
+    currentFruitSprite.x = offsetX2;
   });
   canvas2.addEventListener("click", (event) => {
     if ("ontouchend" in window) return;
     if (tooFrequent()) return;
-    const { offsetX } = event;
-    currentFruitSprite.x = offsetX;
-    createFruit(currentNextFruit.current, offsetX);
+    const { offsetX: offsetX2 } = event;
+    currentFruitSprite.x = offsetX2;
+    createFruit(currentNextFruit.current, offsetX2);
   });
   createWall();
   currentFruitSprite = createSprite(currentNextFruit.current, Width / 2, fruitDefaultY * Ratio);

@@ -30,7 +30,7 @@ export function playSound(url: string, volume = 1): void {
     }
     el.volume = Math.max(0, Math.min(1, volume));
     el.currentTime = 0;
-    el.play().catch(() => {});
+    el.play().catch(() => { });
   } catch {
     // 忽略
   }
@@ -39,17 +39,17 @@ export function playSound(url: string, volume = 1): void {
 let bgmAudio: HTMLAudioElement | null = null;
 
 export function playBGM(_url?: string, volume = 0.5): void {
-  const src = resolveUrl('/sounds/bgm.mp3');
+  const src = resolveUrl('/sounds/drop.mp3');
   try {
     if (bgmAudio) {
       bgmAudio.volume = Math.max(0, Math.min(1, volume));
-      bgmAudio.play().catch(() => {});
+      bgmAudio.play().catch(() => { });
       return;
     }
     bgmAudio = new Audio(src);
     bgmAudio.loop = true;
     bgmAudio.volume = Math.max(0, Math.min(1, volume));
-    bgmAudio.play().catch(() => {});
+    bgmAudio.play().catch(() => { });
   } catch {
     // ignore
   }

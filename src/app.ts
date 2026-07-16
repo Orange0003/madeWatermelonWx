@@ -118,10 +118,14 @@ const app = new pixi.Application({
   context: isWx ? (wxWebGLContext as any) : undefined,
 });
 
+let stageScale = 1;
+let offsetX = 0;
+let offsetY = 0;
+
 if (isWx) {
-  const stageScale = Math.min(wxRenderWidth / Width, wxRenderHeight / Height);
-  const offsetX = (wxRenderWidth - Width * stageScale) / 2;
-  const offsetY = (wxRenderHeight - Height * stageScale) / 2;
+  stageScale = Math.min(wxRenderWidth / Width, wxRenderHeight / Height);
+  offsetX = (wxRenderWidth - Width * stageScale) / 2;
+  offsetY = (wxRenderHeight - Height * stageScale) / 2;
 
   // WeChat uses the game loop's requestAnimationFrame + manual app.render().
   app.stop();
@@ -137,4 +141,5 @@ if (isWx) {
   });
 }
 
+export { stageScale, offsetX, offsetY };
 export default app;
