@@ -4,11 +4,16 @@
  * bgm.mp3  - 页面加载后自动循环播放，无需按钮。
  */
 
-const base = (typeof import.meta !== 'undefined' && (import.meta as any).env?.BASE_URL) || '';
+const isWx = typeof wx !== 'undefined';
+const base = __APP_BASE__ || '';
 const basePath = base.replace(/\/+$/, '') || '';
 
 function resolveUrl(path: string): string {
   const p = path.startsWith('/') ? path.slice(1) : path;
+  if (isWx) {
+    // 微信小游戏里，声音资源我们放到了 sub_resources 分包目录下
+    return `sub_resources/${p}`;
+  }
   return basePath ? `${basePath}/${p}` : `/${p}`;
 }
 

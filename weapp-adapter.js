@@ -1,5 +1,6 @@
 // weapp-adapter.js for WeChat Mini Game
 const global = GameGlobal;
+const nativeScreenCanvas = global.canvas || global.screencanvas || null;
 
 // Setup global references
 try {
@@ -18,9 +19,10 @@ try {
   } catch (err) {}
 }
 
-// Setup redirection for PIXI, b2 and canvas on global.window safely using local storage
+// Setup redirection for PIXI and b2 on global.window safely using local storage.
+// Do not overwrite the runtime-provided screen canvas; Pixi must render into it.
 const _storage = {};
-const propertiesToRedirect = ['PIXI', 'b2', 'canvas'];
+const propertiesToRedirect = ['PIXI', 'b2'];
 propertiesToRedirect.forEach((prop) => {
   let success = false;
   try {
@@ -118,59 +120,144 @@ global.performance = global.performance || {
 };
 
 // Canvas & Image creation
-const nativeMainCanvas = wx.createCanvas();
+const nativeMainCanvas = nativeScreenCanvas || wx.createCanvas();
 const WEBGL_PARAMETER_FALLBACKS = {
-  // Pixi's batch renderer treats 0 texture units as fatal, but some WeChat
-  // devtools builds incorrectly report 0 here before the context is fully ready.
   34930: 8, // gl.MAX_TEXTURE_IMAGE_UNITS
   36349: 16, // gl.MAX_FRAGMENT_UNIFORM_VECTORS
   36347: 16, // gl.MAX_VERTEX_UNIFORM_VECTORS
 };
+const shaderSourceMap = new WeakMap();
+const programShadersMap = new WeakMap();
 
-function wrapCanvas(canvas) {
-  if (!canvas || canvas._canvasWrapped) return canvas;
-  return new Proxy(canvas, {
-    get(target, prop) {
-      if (prop === '_canvasWrapped') return true;
-      if (prop === 'getContext') {
-        return function(type, attrs) {
-          const gl = target.getContext(type, attrs);
-          if (gl && (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl')) {
-            return new Proxy(gl, {
-              get(glTarget, glProp) {
-                if (glProp === 'getParameter') {
-                  return function(pname) {
-                    const val = glTarget.getParameter(pname);
-                    const fallback = WEBGL_PARAMETER_FALLBACKS[pname];
+function patchGLPrototype(glProto) {
+  if (!glProto || glProto._parameterPatched) return;
+  glProto._parameterPatched = true;
+  const originalGetParameter = glProto.getParameter;
+  const originalShaderSource = glProto.shaderSource;
+  const originalCompileShader = glProto.compileShader;
+  const originalCreateProgram = glProto.createProgram;
+  const originalAttachShader = glProto.attachShader;
+  const originalLinkProgram = glProto.linkProgram;
 
-                    if (fallback && (val === 0 || val == null)) {
-                      return fallback;
-                    }
-                    return val;
-                  };
-                }
-                const val = glTarget[glProp];
-                if (typeof val === 'function') {
-                  return val.bind(glTarget);
-                }
-                return val;
-              }
-            });
-          }
-          return gl;
-        };
-      }
-      const val = target[prop];
-      if (typeof val === 'function') {
-        return val.bind(target);
-      }
-      return val;
+  glProto.getParameter = function(pname) {
+    const val = originalGetParameter.call(this, pname);
+    const fallback = WEBGL_PARAMETER_FALLBACKS[pname];
+    if (fallback !== undefined && (val === 0 || val == null)) {
+      return fallback;
     }
-  });
+    return val;
+  };
+
+  if (typeof originalShaderSource === 'function') {
+    glProto.shaderSource = function(shader, source) {
+      if (shader && typeof source === 'string') {
+        shaderSourceMap.set(shader, source);
+      }
+      return originalShaderSource.call(this, shader, source);
+    };
+  }
+
+  if (typeof originalCompileShader === 'function') {
+    glProto.compileShader = function(shader) {
+      const result = originalCompileShader.call(this, shader);
+      try {
+        if (shader && !this.getShaderParameter(shader, this.COMPILE_STATUS)) {
+          console.error('[wx-webgl-shader] compile failed', {
+            shaderType: this.getShaderParameter(shader, this.SHADER_TYPE),
+            infoLog: this.getShaderInfoLog(shader),
+            source: shaderSourceMap.get(shader) || ''
+          });
+        }
+      } catch (e) {}
+      return result;
+    };
+  }
+
+  if (typeof originalCreateProgram === 'function') {
+    glProto.createProgram = function() {
+      const program = originalCreateProgram.call(this);
+      if (program) {
+        programShadersMap.set(program, []);
+      }
+      return program;
+    };
+  }
+
+  if (typeof originalAttachShader === 'function') {
+    glProto.attachShader = function(program, shader) {
+      if (program && shader) {
+        const shaders = programShadersMap.get(program) || [];
+        if (!shaders.includes(shader)) {
+          shaders.push(shader);
+          programShadersMap.set(program, shaders);
+        }
+      }
+      return originalAttachShader.call(this, program, shader);
+    };
+  }
+
+  if (typeof originalLinkProgram === 'function') {
+    glProto.linkProgram = function(program) {
+      const result = originalLinkProgram.call(this, program);
+      try {
+        if (program && !this.getProgramParameter(program, this.LINK_STATUS)) {
+          console.error('[wx-webgl-program] link failed', {
+            infoLog: this.getProgramInfoLog(program),
+            shaderSources: (programShadersMap.get(program) || []).map((shader) => ({
+              shaderType: this.getShaderParameter(shader, this.SHADER_TYPE),
+              source: shaderSourceMap.get(shader) || ''
+            }))
+          });
+        }
+      } catch (e) {}
+      return result;
+    };
+  }
 }
 
-const mainCanvas = wrapCanvas(nativeMainCanvas);
+function exposeGLConstructor(name, gl) {
+  if (!gl || global[name]) return;
+  const ctor = Object.getPrototypeOf(gl)?.constructor;
+  if (!ctor) return;
+  try {
+    Object.defineProperty(global, name, {
+      value: ctor,
+      writable: true,
+      configurable: true
+    });
+  } catch (e) {
+    try {
+      global[name] = ctor;
+    } catch (err) {}
+  }
+}
+
+// 1. Try patching via global WebGLRenderingContext constructors
+if (typeof WebGLRenderingContext !== 'undefined' && WebGLRenderingContext.prototype) {
+  patchGLPrototype(WebGLRenderingContext.prototype);
+}
+if (typeof WebGL2RenderingContext !== 'undefined' && WebGL2RenderingContext.prototype) {
+  patchGLPrototype(WebGL2RenderingContext.prototype);
+}
+
+// 2. Also try querying a dummy context to get the prototype and patch it, in case constructors are not exposed globally
+try {
+  const dummyCanvas = wx.createCanvas();
+  const gl = dummyCanvas.getContext('webgl', { stencil: true }) || dummyCanvas.getContext('experimental-webgl', { stencil: true });
+  if (gl) {
+    patchGLPrototype(Object.getPrototypeOf(gl));
+    exposeGLConstructor('WebGLRenderingContext', gl);
+  }
+  const gl2 = dummyCanvas.getContext('webgl2', { stencil: true });
+  if (gl2) {
+    patchGLPrototype(Object.getPrototypeOf(gl2));
+    exposeGLConstructor('WebGL2RenderingContext', gl2);
+  }
+} catch (e) {}
+
+const mainCanvas = nativeMainCanvas;
 global.canvas = mainCanvas;
+global.window.canvas = mainCanvas;
 
 // HTMLElement base
 class HTMLElement {
@@ -203,6 +290,47 @@ class HTMLImageElement extends HTMLElement {
   }
 }
 
+class HTMLVideoElement extends HTMLElement {
+  constructor() {
+    super('video');
+    this.readyState = 0;
+    this.currentTime = 0;
+    this.paused = true;
+    this.ended = false;
+    this.playbackRate = 1;
+    this.videoWidth = 0;
+    this.videoHeight = 0;
+    this.HAVE_FUTURE_DATA = 3;
+    this.HAVE_ENOUGH_DATA = 4;
+  }
+  play() {
+    this.paused = false;
+    return Promise.resolve();
+  }
+  pause() {
+    this.paused = true;
+  }
+  load() {}
+}
+
+function createOffscreenCanvas() {
+  const canvas = wx.createCanvas();
+
+  // Pixi creates throwaway canvases for capability probes and helper textures.
+  // Never hand those calls the real screen canvas in WeChat Mini Game.
+  if (!canvas.style) {
+    canvas.style = {};
+  }
+  if (typeof canvas.addEventListener !== 'function') {
+    canvas.addEventListener = function() {};
+  }
+  if (typeof canvas.removeEventListener !== 'function') {
+    canvas.removeEventListener = function() {};
+  }
+
+  return canvas;
+}
+
 // Safe document polyfill implementation
 const customDocument = {
   style: {},
@@ -211,11 +339,7 @@ const customDocument = {
   createElement(tagName) {
     tagName = tagName.toLowerCase();
     if (tagName === 'canvas') {
-      if (!customDocument._mainCanvasCreated) {
-        customDocument._mainCanvasCreated = true;
-        return mainCanvas;
-      }
-      return wrapCanvas(wx.createCanvas());
+      return createOffscreenCanvas();
     }
     if (tagName === 'img' || tagName === 'image') {
       const img = wx.createImage();
@@ -230,6 +354,9 @@ const customDocument = {
         if (event === 'error') audio.onError(callback);
       };
       return audio;
+    }
+    if (tagName === 'video') {
+      return new HTMLVideoElement();
     }
     return new HTMLElement(tagName);
   },
@@ -436,3 +563,16 @@ global.XMLHttpRequest = function () {
 // Canvas element export
 global.HTMLCanvasElement = HTMLCanvasElement;
 global.HTMLImageElement = HTMLImageElement;
+global.HTMLVideoElement = HTMLVideoElement;
+
+// Mock getComputedStyle for libraries like PixiJS
+global.getComputedStyle = function (el) {
+  return (el && el.style) ? el.style : {
+    getPropertyValue(prop) {
+      return '';
+    },
+    marginLeft: '0px',
+    marginTop: '0px'
+  };
+};
+

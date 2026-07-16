@@ -2,6 +2,9 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  define: {
+    __APP_BASE__: JSON.stringify('/madeWatermelon/'),
+  },
   base: '/madeWatermelon/',
   plugins: [
     VitePWA({

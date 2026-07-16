@@ -1,5 +1,4 @@
 "use strict";
-var _documentCurrentScript = typeof document !== "undefined" ? document.currentScript : null;
 const pixi = window.PIXI;
 const Height = 1408;
 let width = 704;
@@ -261,7 +260,72 @@ function install(_a) {
     }
   });
 }
-const isWx$1 = typeof wx !== "undefined";
+const isWx$2 = typeof wx !== "undefined";
+const wxCanvas = isWx$2 ? window.canvas : void 0;
+const wxRenderWidth = isWx$2 && wxCanvas?.width ? wxCanvas.width : Width;
+const wxRenderHeight = isWx$2 && wxCanvas?.height ? wxCanvas.height : Height;
+function patchPixiResizeForWxScreenCanvas() {
+  if (!isWx$2) return;
+  const AbstractRenderer = pixi.AbstractRenderer;
+  const rendererProto = AbstractRenderer?.prototype;
+  if (!rendererProto || rendererProto.__wxScreenCanvasResizePatched) {
+    return;
+  }
+  const originalResize = rendererProto.resize;
+  rendererProto.resize = function resizeWxScreenCanvasSafely(desiredScreenWidth, desiredScreenHeight) {
+    const view = this.view;
+    const isWxScreenCanvas = !!view && view === window.canvas;
+    if (!isWxScreenCanvas) {
+      return originalResize.call(this, desiredScreenWidth, desiredScreenHeight);
+    }
+    const targetWidth = Math.round(desiredScreenWidth * this.resolution);
+    const targetHeight = Math.round(desiredScreenHeight * this.resolution);
+    const screenWidth = targetWidth / this.resolution;
+    const screenHeight = targetHeight / this.resolution;
+    if (!rendererProto.__wxScreenCanvasResizeLogged) {
+      rendererProto.__wxScreenCanvasResizeLogged = true;
+      console.log("[wx-pixi-context] skip Pixi canvas width/height reset on native screen canvas", {
+        currentWidth: view.width,
+        currentHeight: view.height,
+        targetWidth,
+        targetHeight
+      });
+    }
+    this.screen.width = screenWidth;
+    this.screen.height = screenHeight;
+    if (this.autoDensity && view.style) {
+      view.style.width = `${screenWidth}px`;
+      view.style.height = `${screenHeight}px`;
+    }
+    this.emit("resize", screenWidth, screenHeight);
+  };
+  rendererProto.__wxScreenCanvasResizePatched = true;
+}
+function createWxWebGLContext() {
+  if (!isWx$2) return void 0;
+  const canvas2 = window.canvas;
+  if (!canvas2 || typeof canvas2.getContext !== "function") {
+    console.warn("[wx-pixi-context] screen canvas is unavailable");
+    return void 0;
+  }
+  const contextAttrs = {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: true,
+    premultipliedAlpha: false,
+    preserveDrawingBuffer: false
+  };
+  const gl = canvas2.getContext("webgl", contextAttrs) || canvas2.getContext("experimental-webgl", contextAttrs);
+  console.log("[wx-pixi-context] using precreated context", {
+    hasContext: !!gl,
+    width: canvas2.width,
+    height: canvas2.height,
+    contextAttrs
+  });
+  return gl || void 0;
+}
+const wxWebGLContext = createWxWebGLContext();
 if (pixi) {
   try {
     install(pixi);
@@ -269,18 +333,45 @@ if (pixi) {
     console.warn("Failed to install @pixi/unsafe-eval:", e);
   }
 }
+patchPixiResizeForWxScreenCanvas();
 const app = new pixi.Application({
-  width: Width,
-  height: Height,
-  antialias: true,
+  width: wxRenderWidth,
+  height: wxRenderHeight,
+  antialias: false,
+  autoStart: !isWx$2,
+  sharedTicker: false,
   backgroundColor: 16771229,
-  view: isWx$1 ? window.canvas : void 0
+  backgroundAlpha: 1,
+  clearBeforeRender: true,
+  preserveDrawingBuffer: false,
+  useContextAlpha: !isWx$2,
+  view: isWx$2 ? window.canvas : void 0,
+  context: isWx$2 ? wxWebGLContext : void 0
 });
+if (isWx$2) {
+  const stageScale = Math.min(wxRenderWidth / Width, wxRenderHeight / Height);
+  const offsetX = (wxRenderWidth - Width * stageScale) / 2;
+  const offsetY = (wxRenderHeight - Height * stageScale) / 2;
+  app.stop();
+  app.stage.scale.set(stageScale);
+  app.stage.position.set(offsetX, offsetY);
+  console.log("[wx-pixi-context] stage fit", {
+    renderWidth: wxRenderWidth,
+    renderHeight: wxRenderHeight,
+    stageScale,
+    offsetX,
+    offsetY
+  });
+}
 const b2 = window.b2;
-const base$1 = typeof { url: typeof document === "undefined" ? require("url").pathToFileURL(__filename).href : _documentCurrentScript && _documentCurrentScript.tagName.toUpperCase() === "SCRIPT" && _documentCurrentScript.src || new URL("index.js", document.baseURI).href } !== "undefined" && "/" || "";
+const isWx$1 = typeof wx !== "undefined";
+const base$1 = "";
 const basePath$1 = base$1.replace(/\/+$/, "") || "";
 function resolveUrl(path) {
   const p = path.startsWith("/") ? path.slice(1) : path;
+  if (isWx$1) {
+    return `sub_resources/${p}`;
+  }
   return basePath$1 ? `${basePath$1}/${p}` : `/${p}`;
 }
 const audioCache = {};
@@ -301,7 +392,7 @@ function playSound(url, volume = 1) {
   }
 }
 const { Sprite, Loader: Loader$1 } = pixi;
-const Graphics = pixi.Graphics;
+pixi.Graphics;
 const world = new b2.World({ x: 0, y: Gravity });
 function getPlaceholderTexture() {
   const key = "__placeholder";
@@ -514,13 +605,10 @@ const loop = () => {
       mergingFruitSet.delete(val.maxId);
     }
   });
-  world.Step(TimeStep, VelocityIterations, PositionIterations);
-  checkOverlapAndEnqueueMerge();
-  doWithContactedFruits();
-  world.Step(TimeStep, VelocityIterations, PositionIterations);
-  checkOverlapAndEnqueueMerge();
-  doWithContactedFruits();
-  world.Step(TimeStep, VelocityIterations, PositionIterations);
+  const physicsSubSteps = typeof wx !== "undefined" ? 2 : 3;
+  for (let step = 0; step < physicsSubSteps; step += 1) {
+    world.Step(TimeStep, VelocityIterations, PositionIterations);
+  }
   checkOverlapAndEnqueueMerge();
   doWithContactedFruits();
   const ANIM_PROGRESS_STEP = 8e-3;
@@ -548,7 +636,7 @@ const loop = () => {
     sprite.x = x * Ratio;
     sprite.y = y * Ratio;
     sprite.rotation = angle;
-    const fruitAge = Date.now() - fruit.spawnTime;
+    const fruitAge = now - fruit.spawnTime;
     if (fruitAge < SPAWN_GRACE_MS) return;
     const fruitRadius = Fruits[body.GetUserData().type].radius;
     const fruitTop = y * Ratio - fruitRadius;
@@ -562,7 +650,7 @@ const loop = () => {
     if (dangerLine) {
       dangerLine.clear();
       if (!gameOver && anyInWarningZone) {
-        const flash = 0.4 + 0.6 * Math.sin(Date.now() / 180);
+        const flash = 0.4 + 0.6 * Math.sin(now / 180);
         dangerLine.lineStyle(4, 16711680, flash);
         dangerLine.moveTo(0, TOP_LINE_Y);
         dangerLine.lineTo(Width, TOP_LINE_Y);
@@ -570,6 +658,9 @@ const loop = () => {
     }
   } catch (e) {
     dangerLine = null;
+  }
+  if (typeof wx !== "undefined") {
+    app.render();
   }
   requestAnimationFrame(loop);
 };
@@ -584,21 +675,35 @@ const tooFrequent = () => {
 const init = () => {
   console.log("游戏初始化开始");
   const canvas2 = document.getElementsByTagName("canvas")[0];
+  const isWx2 = typeof wx !== "undefined";
+  const getScaleAndLeft = () => {
+    if (isWx2) {
+      return {
+        left: 0,
+        scale: (window.innerWidth || 375) / Width
+      };
+    }
+    const left = parseFloat(getComputedStyle(rootElement).marginLeft) || 0;
+    const transformStr = rootElement.childNodes[0]?.style?.transform || "";
+    const scaleMatch = transformStr.match(/scale\(([^)]+)\)/);
+    const scale = scaleMatch ? parseFloat(scaleMatch[1]) : 1;
+    return { left, scale };
+  };
   canvas2.addEventListener("touchmove", (event) => {
     const { changedTouches } = event;
     if (changedTouches.length !== 1) return;
-    const left = parseFloat(getComputedStyle(rootElement).marginLeft);
+    const { left, scale } = getScaleAndLeft();
     const { clientX } = changedTouches[0];
-    const newX = (clientX - left) / parseFloat(rootElement.childNodes[0].style.transform.slice(6));
+    const newX = (clientX - left) / scale;
     currentFruitSprite.x = newX;
   });
   canvas2.addEventListener("touchend", (event) => {
     if (tooFrequent()) return;
     const { changedTouches } = event;
     if (changedTouches.length !== 1) return;
-    const left = parseFloat(getComputedStyle(rootElement).marginLeft);
+    const { left, scale } = getScaleAndLeft();
     const { clientX } = changedTouches[0];
-    const newX = (clientX - left) / parseFloat(rootElement.childNodes[0].style.transform.slice(6));
+    const newX = (clientX - left) / scale;
     currentFruitSprite.x = Width / 2;
     createFruit(currentNextFruit.current, newX);
   });
@@ -621,15 +726,6 @@ const init = () => {
   currentFruitSprite.alpha = 1;
   nextFruitSprite.visible = false;
   app.stage.addChild(currentFruitSprite);
-  try {
-    if (Graphics) {
-      dangerLine = new Graphics();
-      app.stage.addChild(dangerLine);
-    }
-  } catch (e) {
-    console.warn("红线 Graphics 初始化失败，已跳过", e);
-    dangerLine = null;
-  }
   console.log(`app.stage子元素数量: ${app.stage.children.length}`);
   console.log(`app.stage尺寸: width=${app.stage.width}, height=${app.stage.height}`);
   const worldManifold = new b2.WorldManifold();
@@ -777,12 +873,48 @@ if (!isWx) {
   });
 }
 const { Loader } = pixi;
-const base = typeof { url: typeof document === "undefined" ? require("url").pathToFileURL(__filename).href : _documentCurrentScript && _documentCurrentScript.tagName.toUpperCase() === "SCRIPT" && _documentCurrentScript.src || new URL("index.js", document.baseURI).href } !== "undefined" && "/" || "";
+const base = "";
 const basePath = isWx ? "" : base.replace(/\/+$/, "") || "";
 const images = Fruits.map((i) => {
   const name = i.name.startsWith("/") ? i.name.slice(1) : i.name;
   return isWx ? name : basePath ? basePath + "/" + name : "/" + name;
 });
+function loadImagesWx() {
+  return new Promise((resolve) => {
+    let loaded = 0;
+    const total = Fruits.length;
+    if (total === 0) {
+      resolve();
+      return;
+    }
+    Fruits.forEach((f, idx) => {
+      const img = wx.createImage();
+      img.onload = () => {
+        const BaseImageResource = pixi.resources?.BaseImageResource || pixi.BaseImageResource;
+        const resource = new BaseImageResource(img);
+        resource.url = images[idx];
+        const baseTexture = new pixi.BaseTexture(resource);
+        const texture = new pixi.Texture(baseTexture);
+        pixi.utils.TextureCache[f.name] = texture;
+        pixi.utils.TextureCache[images[idx]] = texture;
+        if (!Loader.shared.resources[f.name]) {
+          Loader.shared.resources[f.name] = { texture, url: f.name, name: f.name };
+        }
+        if (!Loader.shared.resources[images[idx]]) {
+          Loader.shared.resources[images[idx]] = { texture, url: images[idx], name: images[idx] };
+        }
+        loaded++;
+        if (loaded === total) resolve();
+      };
+      img.onerror = () => {
+        console.warn("图片加载失败:", images[idx]);
+        loaded++;
+        if (loaded === total) resolve();
+      };
+      img.src = images[idx];
+    });
+  });
+}
 let root = null;
 let canvas = null;
 if (!isWx) {
@@ -791,18 +923,14 @@ if (!isWx) {
   root.appendChild(canvas);
 }
 if (typeof Loader.shared.reset === "function") Loader.shared.reset();
-console.log("开始加载纹理...", images);
-Loader.shared.add(images).load((loader, resources) => {
+function onLoadComplete() {
   console.log("纹理加载完成");
-  console.log("加载的资源键:", Object.keys(resources));
   Fruits.forEach((f, idx) => {
-    const res = resources[images[idx]] || resources[f.name];
-    if (res?.texture && !resources[f.name]) resources[f.name] = res;
-  });
-  Fruits.forEach((f) => {
-    const resource = Loader.shared.resources[f.name] || resources[images[Fruits.indexOf(f)]];
-    if (!resource?.texture) hasTextureError = true;
-    console.log(`${f.name}: 纹理存在=${!!resource?.texture}`);
+    const tex = pixi.utils.TextureCache[f.name] || pixi.utils.TextureCache[images[idx]];
+    if (!tex) {
+      hasTextureError = true;
+    }
+    console.log(`${f.name}: 纹理存在=${!!tex}`);
   });
   if (hasTextureError) showTextureTip();
   setGameOverCallback(() => {
@@ -822,7 +950,30 @@ Loader.shared.add(images).load((loader, resources) => {
     }
   });
   init();
-});
+}
+if (isWx) {
+  console.log("开始加载分包 sub_resources...");
+  wx.loadSubpackage({
+    name: "sub_resources",
+    success: () => {
+      console.log("分包 sub_resources 加载成功，开始加载纹理（wx）...", images);
+      loadImagesWx().then(onLoadComplete);
+    },
+    fail: (err) => {
+      console.error("分包 sub_resources 加载失败:", err);
+      loadImagesWx().then(onLoadComplete);
+    }
+  });
+} else {
+  console.log("开始加载纹理...", images);
+  Loader.shared.add(images).load((loader, resources) => {
+    Fruits.forEach((f, idx) => {
+      const res = resources[images[idx]] || resources[f.name];
+      if (res?.texture && !resources[f.name]) resources[f.name] = res;
+    });
+    onLoadComplete();
+  });
+}
 let hasTextureError = false;
 Loader.shared.onError.add((error) => {
   hasTextureError = true;

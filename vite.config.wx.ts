@@ -3,9 +3,12 @@ import { resolve } from 'path';
 import fs from 'fs';
 
 export default defineConfig({
+  define: {
+    __APP_BASE__: JSON.stringify(''),
+  },
   build: {
     outDir: 'dist-wx',
-    emptyOutDir: true,
+    emptyOutDir: false,
     minify: false,
     rollupOptions: {
       input: {
@@ -17,7 +20,7 @@ export default defineConfig({
         assetFileNames: '[name].[ext]',
         format: 'cjs',
       },
-      // 排除第三方大库（比如已经通过 script/require 加载的 pixi.js），但这个项目里 pixi 是通过 window.PIXI 访问的，并不直接打包它，打包的是 ts 源码，所以没问题
+      // 排除第三方大库（比如已经通过 script/require 加载 of pixi.js）
     },
   },
   plugins: [
@@ -38,7 +41,33 @@ export default defineConfig({
             console.log(`Copied ${file} to dist-wx`);
           }
         });
+
+        // 将 sounds 拷贝到分包 sub_resources 目录下
+        const soundsSrcDir = resolve(__dirname, 'public/sounds');
+        const subResourcesDir = resolve(__dirname, 'dist-wx/sub_resources');
+        const subResourcesSoundsDestDir = resolve(__dirname, 'dist-wx/sub_resources/sounds');
+
+        if (fs.existsSync(soundsSrcDir)) {
+          if (!fs.existsSync(subResourcesDir)) {
+            fs.mkdirSync(subResourcesDir, { recursive: true });
+          }
+          if (!fs.existsSync(subResourcesSoundsDestDir)) {
+            fs.mkdirSync(subResourcesSoundsDestDir, { recursive: true });
+          }
+          const files = fs.readdirSync(soundsSrcDir);
+          files.forEach((file) => {
+            const srcFile = resolve(soundsSrcDir, file);
+            const destFile = resolve(subResourcesSoundsDestDir, file);
+            fs.copyFileSync(srcFile, destFile);
+            console.log(`Copied sound ${file} to sub_resources/sounds`);
+          });
+
+          // 微信小游戏规定分包根目录下必须有 game.js 作为入口文件
+          fs.writeFileSync(resolve(subResourcesDir, 'game.js'), '// empty subpackage entry');
+          console.log('Created game.js inside sub_resources');
+        }
       },
     },
   ],
 });
+

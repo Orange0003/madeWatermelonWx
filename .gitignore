@@ -11,6 +11,8 @@ node_modules
 build
 scripts
 dist-ssr
+dist-wx
+dist
 *.local
 
 # Editor directories and files

@@ -30,7 +30,7 @@ const FAIL_TOP_THRESHOLD = 20;
 /** 水果生成后多少毫秒才参与触顶检测，避免刚发射就判负 */
 const SPAWN_GRACE_MS = 1800;
 let gameOver = false;
-let gameOverCallback: () => void = () => {};
+let gameOverCallback: () => void = () => { };
 export const setGameOverCallback = (cb: () => void) => { gameOverCallback = cb; };
 
 let dangerLine: any;
@@ -69,7 +69,7 @@ const fruitFixtureDefs = Fruits.map((fruit) => {
 });
 
 let fruitId = 0;
-const fruits: {[key: string]: {body: b2Body, sprite: SpriteType, spawnTime: number}} = {};
+const fruits: { [key: string]: { body: b2Body, sprite: SpriteType, spawnTime: number } } = {};
 const contactedFruits = new Map<number, number>();
 /** 待合成队列：同种接触后不弹开，延迟一小段时间再真正合并 */
 const pendingMerges = new Map<number, { maxId: number; startTime: number }>();
@@ -201,7 +201,7 @@ const doWithContactedFruits = () => {
     const targetScale = newFruit.radius / newFruit.imgRadius;
     const startScale = targetScale * 0.5; // 从 50% 大小开始
     bottom.sprite.scale.set(startScale);
-    
+
     animationFruits.push({
       sprite: bottom.sprite,
       targetScale,
@@ -247,16 +247,14 @@ const loop = () => {
     }
   });
 
-  world.Step(TimeStep, VelocityIterations, PositionIterations);
+  const physicsSubSteps = typeof wx !== 'undefined' ? 2 : 3;
+  for (let step = 0; step < physicsSubSteps; step += 1) {
+    world.Step(TimeStep, VelocityIterations, PositionIterations);
+  }
+
   checkOverlapAndEnqueueMerge();
   doWithContactedFruits();
-  world.Step(TimeStep, VelocityIterations, PositionIterations);
-  checkOverlapAndEnqueueMerge();
-  doWithContactedFruits();
-  world.Step(TimeStep, VelocityIterations, PositionIterations);
-  checkOverlapAndEnqueueMerge();
-  doWithContactedFruits();
-  
+
   // 更新合成动画（步进越小动画越慢）
   const ANIM_PROGRESS_STEP = 0.008;
   for (let i = animationFruits.length - 1; i >= 0; i--) {
@@ -275,7 +273,7 @@ const loop = () => {
       anim.sprite.scale.set(newScale);
     }
   }
-  
+
   let anyInWarningZone = false;
   Object.keys(fruits).forEach((id) => {
     const fruit = fruits[id];
@@ -286,7 +284,7 @@ const loop = () => {
     sprite.y = y * Ratio;
     sprite.rotation = angle;
 
-    const fruitAge = Date.now() - fruit.spawnTime;
+    const fruitAge = now - fruit.spawnTime;
     if (fruitAge < SPAWN_GRACE_MS) return;
     const fruitRadius = Fruits[body.GetUserData().type].radius;
     const fruitTop = y * Ratio - fruitRadius;
@@ -303,7 +301,7 @@ const loop = () => {
     if (dangerLine) {
       dangerLine.clear();
       if (!gameOver && anyInWarningZone) {
-        const flash = 0.4 + 0.6 * Math.sin(Date.now() / 180);
+        const flash = 0.4 + 0.6 * Math.sin(now / 180);
         dangerLine.lineStyle(4, 0xff0000, flash);
         dangerLine.moveTo(0, TOP_LINE_Y);
         dangerLine.lineTo(Width, TOP_LINE_Y);
@@ -313,10 +311,15 @@ const loop = () => {
     dangerLine = null;
   }
 
+  if (typeof wx !== 'undefined') {
+    app.render();
+  }
+
   requestAnimationFrame(loop);
 };
 
 const rootElement = document.getElementById('root')!;
+const WX_POST_INIT_RENDER_DIAGNOSTIC = false;
 let lastClickTime = 0;
 const tooFrequent = () => {
   const now = new Date().getTime();
@@ -328,23 +331,37 @@ const tooFrequent = () => {
 export const init = () => {
   console.log('游戏初始化开始');
   const canvas = document.getElementsByTagName('canvas')[0];
+  const isWx = typeof wx !== 'undefined';
+  const getScaleAndLeft = () => {
+    if (isWx) {
+      return {
+        left: 0,
+        scale: (window.innerWidth || 375) / Width
+      };
+    }
+    const left = parseFloat(getComputedStyle(rootElement).marginLeft) || 0;
+    // @ts-ignore
+    const transformStr = rootElement.childNodes[0]?.style?.transform || '';
+    const scaleMatch = transformStr.match(/scale\(([^)]+)\)/);
+    const scale = scaleMatch ? parseFloat(scaleMatch[1]) : 1;
+    return { left, scale };
+  };
+
   canvas.addEventListener('touchmove', (event) => {
     const { changedTouches } = event;
     if (changedTouches.length !== 1) return;
-    const left = parseFloat(getComputedStyle(rootElement).marginLeft);
+    const { left, scale } = getScaleAndLeft();
     const { clientX } = changedTouches[0];
-    // @ts-ignore
-    const newX = (clientX - left) / parseFloat(rootElement.childNodes[0].style.transform.slice(6));
+    const newX = (clientX - left) / scale;
     currentFruitSprite.x = newX;
   });
   canvas.addEventListener('touchend', (event) => {
     if (tooFrequent()) return;
     const { changedTouches } = event;
     if (changedTouches.length !== 1) return;
-    const left = parseFloat(getComputedStyle(rootElement).marginLeft);
+    const { left, scale } = getScaleAndLeft();
     const { clientX } = changedTouches[0];
-    // @ts-ignore
-    const newX = (clientX - left) / parseFloat(rootElement.childNodes[0].style.transform.slice(6));
+    const newX = (clientX - left) / scale;
     currentFruitSprite.x = Width / 2;
     // @ts-ignore
     createFruit(currentNextFruit.current, newX);
@@ -371,15 +388,16 @@ export const init = () => {
   app.stage.addChild(currentFruitSprite);
   // 不把 nextFruitSprite 加入舞台，顶部不再显示下一个水果
 
-  try {
-    if (Graphics) {
-      dangerLine = new Graphics();
-      app.stage.addChild(dangerLine);
-    }
-  } catch (e) {
-    console.warn('红线 Graphics 初始化失败，已跳过', e);
-    dangerLine = null;
-  }
+  // try {
+  //   if (Graphics) {
+  //     dangerLine = new Graphics();
+  //     console.log('对色块Graphics进行渲染');
+  //     app.stage.addChild(dangerLine);
+  //   }
+  // } catch (e) {
+  //   console.warn('红线 Graphics 初始化失败，已跳过', e);
+  //   dangerLine = null;
+  // }
 
   console.log(`app.stage子元素数量: ${app.stage.children.length}`);
   console.log(`app.stage尺寸: width=${app.stage.width}, height=${app.stage.height}`);
@@ -419,6 +437,37 @@ export const init = () => {
     contact.SetEnabled(false);
   };
   loop();
+
+  if (isWx && WX_POST_INIT_RENDER_DIAGNOSTIC) {
+    console.log('[wx-render-check] before first render', {
+      rendererWidth: app.renderer.width,
+      rendererHeight: app.renderer.height,
+      screenWidth: app.screen.width,
+      screenHeight: app.screen.height,
+      viewWidth: app.view.width,
+      viewHeight: app.view.height,
+      tickerStarted: app.ticker.started,
+    });
+
+    try {
+      const gl = (app.renderer as any).gl;
+      if (gl) {
+        console.log('[wx-render-check] forcing raw clear on Pixi-owned WebGL context');
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, app.view.width, app.view.height);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.clearColor(0.95, 0.1, 0.75, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        if (typeof gl.finish === 'function') gl.finish();
+        console.log('[wx-render-check] raw clear on Pixi-owned context done', {
+          drawingBufferWidth: gl.drawingBufferWidth,
+          drawingBufferHeight: gl.drawingBufferHeight,
+        });
+      }
+    } catch (e) {
+      console.error('[wx-render-check] raw clear diagnostic failed', e);
+    }
+  }
 };
 
 // 保存游戏状态
@@ -472,9 +521,9 @@ export const loadGame = () => {
       app.stage.addChild(sprite);
 
       // 为加载的水果设置一个较早的生成时间，避免被误判为触顶
-      fruits[savedFruit.id] = { 
-        body: fruitBody, 
-        sprite, 
+      fruits[savedFruit.id] = {
+        body: fruitBody,
+        sprite,
         spawnTime: Date.now() - 10000 // 设置为10秒前生成
       };
     });
