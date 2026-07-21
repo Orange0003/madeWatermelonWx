@@ -15,18 +15,55 @@ const PositionIterations = 10;
 const isMobile = "ontouchstart" in window || window.innerWidth < 768;
 const Gravity = isMobile ? 8.5 : 6;
 const Fruits = [
-  { name: "/fruits/fruit_1.png", radius: 26, imgRadius: 26 },
-  { name: "/fruits/fruit_2.png", radius: 39, imgRadius: 39 },
-  { name: "/fruits/fruit_3.png", radius: 54, imgRadius: 54 },
-  { name: "/fruits/fruit_4.png", radius: 59.5, imgRadius: 59.5 },
-  { name: "/fruits/fruit_5.png", radius: 76, imgRadius: 76 },
-  { name: "/fruits/fruit_6.png", radius: 91.5, imgRadius: 91.5 },
-  { name: "/fruits/fruit_7.png", radius: 100, imgRadius: 93 },
-  { name: "/fruits/fruit_8.png", radius: 115, imgRadius: 129 },
-  { name: "/fruits/fruit_9.png", radius: 130, imgRadius: 154 },
-  { name: "/fruits/fruit_10.png", radius: 140, imgRadius: 151 },
-  { name: "/fruits/fruit_11.png", radius: 150, imgRadius: 202 }
+  { name: "H", label: "H", radius: 24, imgRadius: 24, color: 9684477, textColor: 1981066 },
+  // 0: 氢
+  { name: "O", label: "O", radius: 28, imgRadius: 28, color: 16557477, textColor: 8330525 },
+  // 1: 氧
+  { name: "C", label: "C", radius: 32, imgRadius: 32, color: 7041664, textColor: 16777215 },
+  // 2: 碳
+  { name: "Na", label: "Na", radius: 36, imgRadius: 36, color: 16638023, textColor: 7421714 },
+  // 3: 钠
+  { name: "Cl", label: "Cl", radius: 38, imgRadius: 38, color: 8843180, textColor: 1332013 },
+  // 4: 氯
+  { name: "Zn", label: "Zn", radius: 42, imgRadius: 42, color: 10875900, textColor: 1461859 },
+  // 5: 锌
+  { name: "H2", label: "H₂", radius: 46, imgRadius: 46, color: 12573694, textColor: 1982639 },
+  // 6: 氢气
+  { name: "O2", label: "O₂", radius: 52, imgRadius: 52, color: 16698058, textColor: 10033947 },
+  // 7: 氧气
+  { name: "CO2", label: "CO₂", radius: 58, imgRadius: 58, color: 4937059, textColor: 16382715 },
+  // 8: 二氧化碳
+  { name: "H2O", label: "H₂O", radius: 64, imgRadius: 64, color: 3900150, textColor: 16777215 },
+  // 9: 水
+  { name: "NaCl", label: "NaCl", radius: 70, imgRadius: 70, color: 15987958, textColor: 2042167 },
+  // 10: 食盐
+  { name: "HCl", label: "HCl", radius: 76, imgRadius: 76, color: 11006928, textColor: 417606 },
+  // 11: 盐酸
+  { name: "NaOH", label: "NaOH", radius: 82, imgRadius: 82, color: 16707722, textColor: 8736014 },
+  // 12: 氢氧化钠
+  { name: "H2CO3", label: "H₂CO₃", radius: 90, imgRadius: 90, color: 14870768, textColor: 3359061, unstable: true, decompProducts: ["H2O", "CO2"] },
+  // 13: 碳酸
+  { name: "ZnCl2", label: "ZnCl₂", radius: 100, imgRadius: 100, color: 10090212, textColor: 1138265 }
+  // 14: 氯化锌
 ];
+const ChemicalReactions = {
+  "H+H": { equation: "2H → H₂", products: ["H2"], type: "化合反应" },
+  "O+O": { equation: "2O → O₂", products: ["O2"], type: "化合反应" },
+  "H2+O2": { equation: "2H₂ + O₂ → 2H₂O", products: ["H2O"], type: "化合反应 / 氧化还原反应", heat: 80 },
+  "C+O2": { equation: "C + O₂ → CO₂", products: ["CO2"], type: "化合反应 / 氧化还原反应", heat: 60 },
+  "Na+Cl": { equation: "2Na + Cl₂ → 2NaCl", products: ["NaCl"], type: "化合反应 / 氧化还原反应", heat: 40 },
+  "H2+Cl": { equation: "H₂ + Cl₂ → 2HCl", products: ["HCl"], type: "化合反应 / 氧化还原反应", heat: 30 },
+  "H2O+CO2": { equation: "H₂O + CO₂ → H₂CO₃", products: ["H2CO3"], type: "化合反应" },
+  "Zn+HCl": { equation: "Zn + 2HCl → ZnCl₂ + H₂↑", products: ["ZnCl2"], type: "置换反应", gasCount: 6, gasType: "H2" },
+  "HCl+NaOH": { equation: "HCl + NaOH → NaCl + H₂O", products: ["NaCl", "H2O"], type: "复分解反应 / 中和反应", heat: 50 }
+};
+function getReaction(nameA, nameB) {
+  const key1 = `${nameA}+${nameB}`;
+  if (ChemicalReactions[key1]) return ChemicalReactions[key1];
+  const key2 = `${nameB}+${nameA}`;
+  if (ChemicalReactions[key2]) return ChemicalReactions[key2];
+  return null;
+}
 var GLSL_TO_SINGLE_SETTERS = {
   float: function(gl, location, cv, v) {
     if (cv !== v) {
@@ -395,17 +432,18 @@ function playSound(url, volume = 1) {
   }
 }
 const { Sprite, Loader: Loader$1 } = pixi;
+if (pixi && pixi.resources && pixi.resources.CanvasResource) {
+  const CanvasResource = pixi.resources.CanvasResource;
+  const originalTest = CanvasResource.test;
+  CanvasResource.test = function(source) {
+    if (source && typeof source.getContext === "function") {
+      return true;
+    }
+    return originalTest(source);
+  };
+}
 pixi.Graphics;
 const world = new b2.World({ x: 0, y: Gravity });
-function getPlaceholderTexture() {
-  const key = "__placeholder";
-  let t = Loader$1.shared.resources[key]?.texture;
-  if (t) return t;
-  const T = pixi.Texture;
-  if (T?.WHITE) return T.WHITE;
-  if (T?.EMPTY) return T.EMPTY;
-  return null;
-}
 const TOP_LINE_Y = 20;
 const WARNING_ZONE_TOP = 80;
 const FAIL_TOP_THRESHOLD = 20;
@@ -455,21 +493,155 @@ const pendingMerges = /* @__PURE__ */ new Map();
 const MERGE_DELAY_MS = 100;
 const OVERLAP_MARGIN = 0.05;
 const mergingFruitSet = /* @__PURE__ */ new Set();
-const createSprite = (type, x = -299, y = -299) => {
-  const fruit = Fruits[type];
-  const sprite = new Sprite();
-  sprite.anchor.set(0.5);
-  sprite.x = x;
-  sprite.y = y;
-  const texture = Loader$1.shared.resources[fruit.name]?.texture;
-  if (!texture) {
-    console.error(`纹理未找到: ${fruit.name}，请确保 public/fruits/ 下有对应图片`);
-    console.log("Loader.resources 中的键:", Object.keys(Loader$1.shared.resources || {}));
+const reactionHistory = [];
+const unlockedElements = [0, 1, 2, 3, 4, 5];
+const gasBubbles = [];
+const heatWaves = [];
+const spawnGasBubbles = (x, y, count, gasName) => {
+  for (let i = 0; i < count; i++) {
+    const bubbleBodyDef = new b2.BodyDef();
+    bubbleBodyDef.type = b2.dynamicBody;
+    const rx = x + (Math.random() - 0.5) * 0.4;
+    const ry = y + (Math.random() - 0.5) * 0.4;
+    bubbleBodyDef.position.Set(rx, ry);
+    const bubbleBody = world.CreateBody(bubbleBodyDef);
+    const bubbleFixtureDef = new b2.FixtureDef();
+    bubbleFixtureDef.density = 1e-3;
+    bubbleFixtureDef.friction = 0.1;
+    bubbleFixtureDef.restitution = 0.6;
+    bubbleFixtureDef.shape = new b2.CircleShape(8 / Ratio);
+    bubbleFixtureDef.isSensor = true;
+    bubbleBody.CreateFixture(bubbleFixtureDef);
+    const bubbleContainer = new pixi.Container();
+    const graphics = new pixi.Graphics();
+    graphics.beginFill(16777215, 0.4);
+    graphics.lineStyle(1, 16777215, 0.8);
+    graphics.drawCircle(0, 0, 8);
+    graphics.endFill();
+    bubbleContainer.addChild(graphics);
+    const textStyle = new pixi.TextStyle({
+      fontFamily: "Arial",
+      fontSize: 8,
+      fill: 16777215
+    });
+    const text = new pixi.Text(gasName, textStyle);
+    text.anchor.set(0.5);
+    bubbleContainer.addChild(text);
+    app.stage.addChild(bubbleContainer);
+    gasBubbles.push({
+      body: bubbleBody,
+      sprite: bubbleContainer,
+      createdAt: Date.now()
+    });
   }
-  const tex = texture || Loader$1.shared.resources["/fruits/fruit_1.png"]?.texture || getPlaceholderTexture();
-  if (tex) sprite.texture = tex;
-  sprite.scale.set(fruit.radius / fruit.imgRadius);
-  return sprite;
+};
+const triggerHeatWave = (x, y, heatLevel) => {
+  const heatGraphics = new pixi.Graphics();
+  app.stage.addChild(heatGraphics);
+  const maxRadius = heatLevel * 2.2;
+  heatWaves.push({
+    graphics: heatGraphics,
+    x,
+    y,
+    maxRadius,
+    currentRadius: 10,
+    progress: 0
+  });
+  Object.keys(fruits).forEach((id) => {
+    const f = fruits[id];
+    if (!f) return;
+    const pos = f.body.GetPosition();
+    const type = f.body.GetUserData().type;
+    const element = Fruits[type];
+    if (element && element.unstable) {
+      const dx = pos.x - x;
+      const dy = pos.y - y;
+      const dist = Math.sqrt(dx * dx + dy * dy) * Ratio;
+      if (dist <= maxRadius) {
+        setTimeout(() => {
+          decomposeElement(parseInt(id));
+        }, 150 + Math.random() * 250);
+      }
+    }
+  });
+};
+const decomposeElement = (id) => {
+  const f = fruits[id];
+  if (!f) return;
+  const pos = f.body.GetPosition();
+  const type = f.body.GetUserData().type;
+  const element = Fruits[type];
+  const decompProducts = element.decompProducts;
+  if (!decompProducts) return;
+  const prodTypes = decompProducts.map((name) => Fruits.findIndex((el) => el.name === name));
+  if (prodTypes.includes(-1)) return;
+  const equation = `${element.label} → ` + decompProducts.map((n) => Fruits.find((el) => el.name === n)?.label || n).join(" + ");
+  reactionHistory.push(equation);
+  const type1 = prodTypes[0];
+  f.body.DestroyFixture(f.body.GetFixtureList());
+  f.body.CreateFixture(fruitFixtureDefs[type1]);
+  f.body.SetUserData({ ...f.body.GetUserData(), type: type1 });
+  if (f.sprite.updateElement) {
+    f.sprite.updateElement(type1);
+  }
+  if (prodTypes.length > 1) {
+    const type2 = prodTypes[1];
+    const newBodyDef = new b2.BodyDef();
+    newBodyDef.type = b2.dynamicBody;
+    newBodyDef.position.Set(pos.x + 0.15, pos.y - 0.15);
+    const newBody = world.CreateBody(newBodyDef);
+    newBody.CreateFixture(fruitFixtureDefs[type2]);
+    const newId = fruitId++;
+    newBody.SetUserData({ type: type2, id: newId });
+    const sprite = createSprite(type2);
+    app.stage.addChild(sprite);
+    fruits[newId] = { body: newBody, sprite, spawnTime: Date.now() };
+    newBody.ApplyLinearImpulse({ x: 0.1, y: -0.1 }, newBody.GetWorldCenter());
+    f.body.ApplyLinearImpulse({ x: -0.1, y: 0.1 }, f.body.GetWorldCenter());
+  }
+  decompProducts.forEach((name) => {
+    const productEl = Fruits.find((el) => el.name === name);
+    if (name === "CO2" || name === "O2" || name === "H2") {
+      spawnGasBubbles(pos.x, pos.y, 4, productEl?.label || name);
+    }
+  });
+  playSound("/sounds/merge.mp3");
+};
+const createSprite = (type, x = -299, y = -299) => {
+  const element = Fruits[type];
+  const container = new pixi.Container();
+  container.x = x;
+  container.y = y;
+  const graphics = new pixi.Graphics();
+  graphics.beginFill(element.color);
+  graphics.lineStyle(2.5, 16777215, 0.9);
+  graphics.drawCircle(0, 0, element.radius);
+  graphics.endFill();
+  container.addChild(graphics);
+  const textStyle = new pixi.TextStyle({
+    fontFamily: "Arial",
+    fontSize: Math.max(12, element.radius * 0.65),
+    fill: element.textColor,
+    fontWeight: "bold",
+    align: "center"
+  });
+  const text = new pixi.Text(element.label, textStyle);
+  text.anchor.set(0.5);
+  container.addChild(text);
+  container.anchor = { set() {
+  } };
+  container.updateElement = (newType) => {
+    const newEl = Fruits[newType];
+    graphics.clear();
+    graphics.beginFill(newEl.color);
+    graphics.lineStyle(2.5, 16777215, 0.9);
+    graphics.drawCircle(0, 0, newEl.radius);
+    graphics.endFill();
+    text.text = newEl.label;
+    text.style.fill = newEl.textColor;
+    text.style.fontSize = Math.max(12, newEl.radius * 0.65);
+  };
+  return container;
 };
 const currentNextFruit = {
   current: 0,
@@ -486,10 +658,9 @@ const setCurrentNextFruit = () => {
     },
     set(value) {
       currentFruit = value;
-      const fruit = Fruits[value];
-      const tex = Loader$1.shared.resources[fruit.name]?.texture;
-      if (tex) currentFruitSprite.texture = tex;
-      currentFruitSprite.scale.set(fruit.radius / fruit.imgRadius);
+      if (currentFruitSprite && currentFruitSprite.updateElement) {
+        currentFruitSprite.updateElement(value);
+      }
     }
   });
   Object.defineProperty(currentNextFruit, "next", {
@@ -498,10 +669,9 @@ const setCurrentNextFruit = () => {
     },
     set(value) {
       nextFruit = value;
-      const fruit = Fruits[value];
-      const tex = Loader$1.shared.resources[fruit.name]?.texture;
-      if (tex) nextFruitSprite.texture = tex;
-      nextFruitSprite.scale.set(fruit.radius / fruit.imgRadius);
+      if (nextFruitSprite && nextFruitSprite.updateElement) {
+        nextFruitSprite.updateElement(value);
+      }
     }
   });
 };
@@ -520,10 +690,8 @@ const createFruit = (id, x = Width / 2) => {
   app.stage.addChild(sprite);
   fruits[fruitId++] = { body: fruitBody, sprite, spawnTime: Date.now() };
   currentNextFruit.current = currentNextFruit.next;
-  if (fruitId < 4) currentNextFruit.next = Math.floor(Math.random() * 2);
-  else if (fruitId < 8) currentNextFruit.next = Math.floor(Math.random() * 3);
-  else if (fruitId < 16) currentNextFruit.next = Math.round(Math.random() * 3.5);
-  else currentNextFruit.next = Math.round(Math.random() * 4);
+  const idx = Math.floor(Math.random() * unlockedElements.length);
+  currentNextFruit.next = unlockedElements[idx];
 };
 const animationFruits = [];
 function areOverlapping(idA, idB) {
@@ -534,7 +702,10 @@ function areOverlapping(idA, idB) {
   const posB = fb.body.GetPosition();
   const typeA = fa.body.GetUserData().type;
   const typeB = fb.body.GetUserData().type;
-  if (typeA !== typeB || typeA >= 10) return false;
+  const nameA = Fruits[typeA].name;
+  const nameB = Fruits[typeB].name;
+  const reaction = getReaction(nameA, nameB);
+  if (!reaction) return false;
   const rA = Fruits[typeA].radius / Ratio;
   const rB = Fruits[typeB].radius / Ratio;
   const dx = posA.x - posB.x;
@@ -552,20 +723,42 @@ const doWithContactedFruits = () => {
       top = bottom;
       bottom = mid;
     }
-    bottom.body.DestroyFixture(bottom.body.GetFixtureList());
     const data = bottom.body.GetUserData();
-    bottom.body.CreateFixture(fruitFixtureDefs[data.type + 1]);
-    bottom.body.SetUserData({ ...data, type: data.type + 1 });
+    const topData = top.body.GetUserData();
+    const nameA = Fruits[data.type].name;
+    const nameB = Fruits[topData.type].name;
+    const reaction = getReaction(nameA, nameB);
+    if (!reaction) return;
+    const productType = Fruits.findIndex((f) => f.name === reaction.products[0]);
+    if (productType === -1) return;
+    bottom.body.DestroyFixture(bottom.body.GetFixtureList());
+    bottom.body.CreateFixture(fruitFixtureDefs[productType]);
+    bottom.body.SetUserData({ ...data, type: productType });
     mergingFruitSet.delete(minId);
     mergingFruitSet.delete(maxId);
     delete fruits[top.body.GetUserData().id];
     world.DestroyBody(top.body);
     app.stage.removeChild(top.sprite);
-    const newFruit = Fruits[data.type + 1];
-    bottom.sprite.texture = Loader$1.shared.resources[newFruit.name].texture;
+    const newFruit = Fruits[productType];
+    if (bottom.sprite.updateElement) {
+      bottom.sprite.updateElement(productType);
+    }
     playSound("/sounds/merge.mp3");
-    const targetScale = newFruit.radius / newFruit.imgRadius;
-    const startScale = targetScale * 0.5;
+    reactionHistory.push(reaction.equation);
+    if (!unlockedElements.includes(productType)) {
+      unlockedElements.push(productType);
+      console.log(`[Chemistry] Unlocked next random pool element: ${newFruit.label}`);
+    }
+    const pos = bottom.body.GetPosition();
+    if (reaction.gasCount && reaction.gasType) {
+      const gasEl = Fruits.find((f) => f.name === reaction.gasType);
+      spawnGasBubbles(pos.x, pos.y, reaction.gasCount, gasEl?.label || reaction.gasType);
+    }
+    if (reaction.heat) {
+      triggerHeatWave(pos.x, pos.y, reaction.heat);
+    }
+    const targetScale = 1;
+    const startScale = 0.5;
     bottom.sprite.scale.set(startScale);
     animationFruits.push({
       sprite: bottom.sprite,
@@ -614,6 +807,34 @@ const loop = () => {
   }
   checkOverlapAndEnqueueMerge();
   doWithContactedFruits();
+  for (let i = gasBubbles.length - 1; i >= 0; i--) {
+    const b = gasBubbles[i];
+    b.body.ApplyForceToCenter({ x: 0, y: -5e-3 });
+    const pos = b.body.GetPosition();
+    b.sprite.x = pos.x * Ratio;
+    b.sprite.y = pos.y * Ratio;
+    const age = now - b.createdAt;
+    if (pos.y * Ratio < TOP_LINE_Y || age > 2500) {
+      world.DestroyBody(b.body);
+      app.stage.removeChild(b.sprite);
+      gasBubbles.splice(i, 1);
+    }
+  }
+  for (let i = heatWaves.length - 1; i >= 0; i--) {
+    const hw = heatWaves[i];
+    hw.progress += 0.04;
+    if (hw.progress >= 1) {
+      app.stage.removeChild(hw.graphics);
+      heatWaves.splice(i, 1);
+    } else {
+      hw.currentRadius = hw.maxRadius * hw.progress;
+      hw.graphics.clear();
+      hw.graphics.lineStyle(3, 16724736, 1 - hw.progress);
+      hw.graphics.beginFill(16746496, 0.15 * (1 - hw.progress));
+      hw.graphics.drawCircle(hw.x * Ratio, hw.y * Ratio, hw.currentRadius);
+      hw.graphics.endFill();
+    }
+  }
   const ANIM_PROGRESS_STEP = 8e-3;
   for (let i = animationFruits.length - 1; i >= 0; i--) {
     const anim = animationFruits[i];
@@ -823,10 +1044,24 @@ const loadGame = () => {
 const clearGame = () => {
   Object.keys(fruits).forEach((id) => {
     const fruit = fruits[id];
-    world.DestroyBody(fruit.body);
-    app.stage.removeChild(fruit.sprite);
+    if (fruit) {
+      world.DestroyBody(fruit.body);
+      app.stage.removeChild(fruit.sprite);
+    }
     delete fruits[id];
   });
+  gasBubbles.forEach((b) => {
+    world.DestroyBody(b.body);
+    app.stage.removeChild(b.sprite);
+  });
+  gasBubbles.length = 0;
+  heatWaves.forEach((hw) => {
+    app.stage.removeChild(hw.graphics);
+  });
+  heatWaves.length = 0;
+  reactionHistory.length = 0;
+  unlockedElements.length = 0;
+  unlockedElements.push(0, 1, 2, 3, 4, 5);
   contactedFruits.clear();
   pendingMerges.clear();
   mergingFruitSet.clear();
@@ -878,46 +1113,10 @@ if (!isWx) {
 const { Loader } = pixi;
 const base = "";
 const basePath = isWx ? "" : base.replace(/\/+$/, "") || "";
-const images = Fruits.map((i) => {
+Fruits.map((i) => {
   const name = i.name.startsWith("/") ? i.name.slice(1) : i.name;
   return isWx ? name : basePath ? basePath + "/" + name : "/" + name;
 });
-function loadImagesWx() {
-  return new Promise((resolve) => {
-    let loaded = 0;
-    const total = Fruits.length;
-    if (total === 0) {
-      resolve();
-      return;
-    }
-    Fruits.forEach((f, idx) => {
-      const img = wx.createImage();
-      img.onload = () => {
-        const BaseImageResource = pixi.resources?.BaseImageResource || pixi.BaseImageResource;
-        const resource = new BaseImageResource(img);
-        resource.url = images[idx];
-        const baseTexture = new pixi.BaseTexture(resource);
-        const texture = new pixi.Texture(baseTexture);
-        pixi.utils.TextureCache[f.name] = texture;
-        pixi.utils.TextureCache[images[idx]] = texture;
-        if (!Loader.shared.resources[f.name]) {
-          Loader.shared.resources[f.name] = { texture, url: f.name, name: f.name };
-        }
-        if (!Loader.shared.resources[images[idx]]) {
-          Loader.shared.resources[images[idx]] = { texture, url: images[idx], name: images[idx] };
-        }
-        loaded++;
-        if (loaded === total) resolve();
-      };
-      img.onerror = () => {
-        console.warn("图片加载失败:", images[idx]);
-        loaded++;
-        if (loaded === total) resolve();
-      };
-      img.src = images[idx];
-    });
-  });
-}
 let root = null;
 let canvas = null;
 if (!isWx) {
@@ -926,21 +1125,79 @@ if (!isWx) {
   root.appendChild(canvas);
 }
 if (typeof Loader.shared.reset === "function") Loader.shared.reset();
-function onLoadComplete() {
-  console.log("纹理加载完成");
-  Fruits.forEach((f, idx) => {
-    const tex = pixi.utils.TextureCache[f.name] || pixi.utils.TextureCache[images[idx]];
-    if (!tex) {
-      hasTextureError = true;
+function getReactionSummaryText() {
+  if (reactionHistory.length === 0) {
+    return "本局未发生任何化学反应。";
+  }
+  const combination = [];
+  const decomposition = [];
+  const displacement = [];
+  const doubleDisplacement = [];
+  const redox = [];
+  const others = [];
+  reactionHistory.forEach((eq) => {
+    if (eq.includes("→")) {
+      const parts = eq.split("→");
+      const left = parts[0].trim();
+      if (left.includes("H₂CO₃") || left.includes("H₂O₂")) {
+        decomposition.push(eq);
+      } else if (left.includes("Zn") && left.includes("HCl")) {
+        displacement.push(eq);
+      } else if (left.includes("HCl") && left.includes("NaOH")) {
+        doubleDisplacement.push(eq);
+      } else if (left.includes("H₂") && left.includes("O₂")) {
+        redox.push(eq);
+        combination.push(eq);
+      } else if (left.includes("C") && left.includes("O₂")) {
+        redox.push(eq);
+        combination.push(eq);
+      } else if (left.includes("Na") && left.includes("Cl")) {
+        redox.push(eq);
+        combination.push(eq);
+      } else if (left.includes("H") || left.includes("O")) {
+        combination.push(eq);
+      } else {
+        others.push(eq);
+      }
+    } else {
+      others.push(eq);
     }
-    console.log(`${f.name}: 纹理存在=${!!tex}`);
   });
-  if (hasTextureError) showTextureTip();
+  let summary = "🧪【本局化学反应方程式总结】\n\n";
+  if (combination.length > 0) {
+    summary += `🔹 化合反应 (${combination.length}次):
+` + Array.from(new Set(combination)).map((e) => `  ${e}`).join("\n") + "\n\n";
+  }
+  if (decomposition.length > 0) {
+    summary += `🔹 分解反应 (${decomposition.length}次):
+` + Array.from(new Set(decomposition)).map((e) => `  ${e}`).join("\n") + "\n\n";
+  }
+  if (displacement.length > 0) {
+    summary += `🔹 置换反应 (${displacement.length}次):
+` + Array.from(new Set(displacement)).map((e) => `  ${e}`).join("\n") + "\n\n";
+  }
+  if (doubleDisplacement.length > 0) {
+    summary += `🔹 复分解/中和反应 (${doubleDisplacement.length}次):
+` + Array.from(new Set(doubleDisplacement)).map((e) => `  ${e}`).join("\n") + "\n\n";
+  }
+  if (redox.length > 0) {
+    summary += `🔹 氧化还原反应 (${redox.length}次):
+` + Array.from(new Set(redox)).map((e) => `  ${e}`).join("\n") + "\n\n";
+  }
+  if (others.length > 0) {
+    summary += `🔹 其他反应 (${others.length}次):
+` + Array.from(new Set(others)).map((e) => `  ${e}`).join("\n") + "\n";
+  }
+  return summary;
+}
+function onLoadComplete() {
+  console.log("化学元素合并大消除准备就绪");
   setGameOverCallback(() => {
+    const summary = getReactionSummaryText();
     if (isWx) {
       wx.showModal({
-        title: "游戏结束",
-        content: "大西瓜合成失败了，重新来过吧！",
+        title: "游戏结束 (容器溢出)",
+        content: summary,
         confirmText: "重新开始",
         showCancel: false,
         success() {
@@ -949,6 +1206,10 @@ function onLoadComplete() {
       });
     } else {
       const el = document.getElementById("failOverlay");
+      const summaryEl = document.getElementById("failSummary");
+      if (summaryEl) {
+        summaryEl.textContent = summary;
+      }
       if (el) el.style.display = "flex";
     }
   });
@@ -959,36 +1220,19 @@ if (isWx) {
   wx.loadSubpackage({
     name: "sub_resources",
     success: () => {
-      console.log("分包 sub_resources 加载成功，开始加载纹理（wx）...", images);
-      loadImagesWx().then(onLoadComplete);
+      onLoadComplete();
     },
     fail: (err) => {
       console.error("分包 sub_resources 加载失败:", err);
-      loadImagesWx().then(onLoadComplete);
+      onLoadComplete();
     }
   });
 } else {
-  console.log("开始加载纹理...", images);
-  Loader.shared.add(images).load((loader, resources) => {
-    Fruits.forEach((f, idx) => {
-      const res = resources[images[idx]] || resources[f.name];
-      if (res?.texture && !resources[f.name]) resources[f.name] = res;
-    });
-    onLoadComplete();
-  });
+  onLoadComplete();
 }
-let hasTextureError = false;
 Loader.shared.onError.add((error) => {
-  hasTextureError = true;
   console.warn("纹理加载失败（请将 fruit_1.png～fruit_11.png 放入 public/fruits/ 目录）:", error?.message || error);
 });
-function showTextureTip() {
-  if (isWx) return;
-  const el = document.getElementById("textureTip");
-  if (el) {
-    el.style.display = "block";
-  }
-}
 Loader.shared.onProgress.add((loader) => {
   console.log(`加载进度: ${loader.progress}%`);
 });

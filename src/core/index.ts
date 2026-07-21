@@ -4,11 +4,25 @@ import b2 from '../box2d';
 import app, { stageScale, offsetX } from '../app';
 import {
   Ratio, Fruits, PositionIterations, VelocityIterations, TimeStep, Height, Width, Gravity,
+  getReaction, ChemicalReaction
 } from '../config';
 import { b2Body } from '../b2/dynamics/b2_body';
 import { playSound } from '../sound';
 
 const { Sprite, Loader } = pixi;
+
+// 针对微信小游戏的 PixiJS 资源识别修复：微信 native 画布不继承 HTMLCanvasElement
+if (pixi && (pixi as any).resources && (pixi as any).resources.CanvasResource) {
+  const CanvasResource = (pixi as any).resources.CanvasResource;
+  const originalTest = CanvasResource.test;
+  CanvasResource.test = function (source: any) {
+    if (source && typeof source.getContext === 'function') {
+      return true;
+    }
+    return originalTest(source);
+  };
+}
+
 const Graphics = (pixi as any).Graphics;
 const world = new b2.World({ x: 0, y: Gravity });
 
@@ -69,7 +83,7 @@ const fruitFixtureDefs = Fruits.map((fruit) => {
 });
 
 let fruitId = 0;
-const fruits: { [key: string]: { body: b2Body, sprite: SpriteType, spawnTime: number } } = {};
+const fruits: { [key: string]: { body: b2Body, sprite: any, spawnTime: number } } = {};
 const contactedFruits = new Map<number, number>();
 /** 待合成队列：同种接触后不弹开，延迟一小段时间再真正合并 */
 const pendingMerges = new Map<number, { maxId: number; startTime: number }>();
@@ -77,28 +91,212 @@ const MERGE_DELAY_MS = 100;
 /** 两球心距离小于 (r1+r2)/Ratio + OVERLAP_MARGIN 视为重叠可合成（世界单位） */
 const OVERLAP_MARGIN = 0.05;
 const mergingFruitSet = new Set();
-const createSprite = (type: number, x = -299, y = -299) => {
-  const fruit = Fruits[type];
-  const sprite = new Sprite();
-  sprite.anchor.set(0.5);
-  sprite.x = x;
-  sprite.y = y;
-  const texture = Loader.shared.resources[fruit.name]?.texture;
-  if (!texture) {
-    console.error(`纹理未找到: ${fruit.name}，请确保 public/fruits/ 下有对应图片`);
-    console.log('Loader.resources 中的键:', Object.keys(Loader.shared.resources || {}));
+
+// 局内数据记录
+export const reactionHistory: string[] = [];
+export const unlockedElements: number[] = [0, 1, 2, 3, 4, 5]; // 默认解锁基础元素
+
+// 气泡物理系统
+interface GasBubble {
+  body: b2Body;
+  sprite: any;
+  createdAt: number;
+}
+const gasBubbles: GasBubble[] = [];
+
+// 热力波物理系统
+interface HeatWave {
+  graphics: any;
+  x: number;
+  y: number;
+  maxRadius: number;
+  currentRadius: number;
+  progress: number;
+}
+const heatWaves: HeatWave[] = [];
+
+const spawnGasBubbles = (x: number, y: number, count: number, gasName: string) => {
+  for (let i = 0; i < count; i++) {
+    const bubbleBodyDef = new b2.BodyDef();
+    bubbleBodyDef.type = b2.dynamicBody;
+    const rx = x + (Math.random() - 0.5) * 0.4;
+    const ry = y + (Math.random() - 0.5) * 0.4;
+    bubbleBodyDef.position.Set(rx, ry);
+    
+    const bubbleBody = world.CreateBody(bubbleBodyDef);
+    const bubbleFixtureDef = new b2.FixtureDef();
+    bubbleFixtureDef.density = 0.001;
+    bubbleFixtureDef.friction = 0.1;
+    bubbleFixtureDef.restitution = 0.6;
+    bubbleFixtureDef.shape = new b2.CircleShape(8 / Ratio);
+    bubbleFixtureDef.isSensor = true;
+    bubbleBody.CreateFixture(bubbleFixtureDef);
+    
+    const bubbleContainer = new (pixi as any).Container();
+    const graphics = new (pixi as any).Graphics();
+    graphics.beginFill(0xffffff, 0.4);
+    graphics.lineStyle(1, 0xffffff, 0.8);
+    graphics.drawCircle(0, 0, 8);
+    graphics.endFill();
+    bubbleContainer.addChild(graphics);
+    
+    const textStyle = new (pixi as any).TextStyle({
+      fontFamily: 'Arial',
+      fontSize: 8,
+      fill: 0xffffff,
+    });
+    const text = new (pixi as any).Text(gasName, textStyle);
+    text.anchor.set(0.5);
+    bubbleContainer.addChild(text);
+    
+    app.stage.addChild(bubbleContainer);
+    
+    gasBubbles.push({
+      body: bubbleBody,
+      sprite: bubbleContainer,
+      createdAt: Date.now()
+    });
   }
-  const tex = texture || Loader.shared.resources['/fruits/fruit_1.png']?.texture || getPlaceholderTexture();
-  if (tex) sprite.texture = tex;
-  sprite.scale.set(fruit.radius / fruit.imgRadius);
-  return sprite;
 };
+
+const triggerHeatWave = (x: number, y: number, heatLevel: number) => {
+  const heatGraphics = new (pixi as any).Graphics();
+  app.stage.addChild(heatGraphics);
+  
+  const maxRadius = heatLevel * 2.2;
+  heatWaves.push({
+    graphics: heatGraphics,
+    x, y,
+    maxRadius,
+    currentRadius: 10,
+    progress: 0
+  });
+  
+  Object.keys(fruits).forEach((id) => {
+    const f = fruits[id];
+    if (!f) return;
+    const pos = f.body.GetPosition();
+    const type = f.body.GetUserData().type;
+    const element = Fruits[type];
+    
+    if (element && (element as any).unstable) {
+      const dx = pos.x - x;
+      const dy = pos.y - y;
+      const dist = Math.sqrt(dx * dx + dy * dy) * Ratio;
+      
+      if (dist <= maxRadius) {
+        setTimeout(() => {
+          decomposeElement(parseInt(id));
+        }, 150 + Math.random() * 250);
+      }
+    }
+  });
+};
+
+const decomposeElement = (id: number) => {
+  const f = fruits[id];
+  if (!f) return;
+  
+  const pos = f.body.GetPosition();
+  const type = f.body.GetUserData().type;
+  const element = Fruits[type];
+  const decompProducts = (element as any).decompProducts as string[];
+  if (!decompProducts) return;
+  
+  const prodTypes = decompProducts.map(name => Fruits.findIndex(el => el.name === name));
+  if (prodTypes.includes(-1)) return;
+  
+  const equation = `${element.label} → ` + decompProducts.map(n => Fruits.find(el => el.name === n)?.label || n).join(' + ');
+  reactionHistory.push(equation);
+  
+  const type1 = prodTypes[0];
+  f.body.DestroyFixture(f.body.GetFixtureList()!);
+  f.body.CreateFixture(fruitFixtureDefs[type1]);
+  f.body.SetUserData({ ...f.body.GetUserData(), type: type1 });
+  if (f.sprite.updateElement) {
+    f.sprite.updateElement(type1);
+  }
+  
+  if (prodTypes.length > 1) {
+    const type2 = prodTypes[1];
+    
+    const newBodyDef = new b2.BodyDef();
+    newBodyDef.type = b2.dynamicBody;
+    newBodyDef.position.Set(pos.x + 0.15, pos.y - 0.15);
+    
+    const newBody = world.CreateBody(newBodyDef);
+    newBody.CreateFixture(fruitFixtureDefs[type2]);
+    
+    const newId = fruitId++;
+    newBody.SetUserData({ type: type2, id: newId });
+    
+    const sprite = createSprite(type2);
+    app.stage.addChild(sprite);
+    
+    fruits[newId] = { body: newBody, sprite, spawnTime: Date.now() };
+    
+    newBody.ApplyLinearImpulse({ x: 0.1, y: -0.1 }, newBody.GetWorldCenter());
+    f.body.ApplyLinearImpulse({ x: -0.1, y: 0.1 }, f.body.GetWorldCenter());
+  }
+  
+  decompProducts.forEach(name => {
+    const productEl = Fruits.find(el => el.name === name);
+    if (name === 'CO2' || name === 'O2' || name === 'H2') {
+      spawnGasBubbles(pos.x, pos.y, 4, productEl?.label || name);
+    }
+  });
+  
+  playSound('/sounds/merge.mp3');
+};
+
+const createSprite = (type: number, x = -299, y = -299) => {
+  const element = Fruits[type];
+  const container = new (pixi as any).Container();
+  container.x = x;
+  container.y = y;
+
+  const graphics = new (pixi as any).Graphics();
+  graphics.beginFill(element.color);
+  graphics.lineStyle(2.5, 0xffffff, 0.9);
+  graphics.drawCircle(0, 0, element.radius);
+  graphics.endFill();
+  container.addChild(graphics);
+
+  const textStyle = new (pixi as any).TextStyle({
+    fontFamily: 'Arial',
+    fontSize: Math.max(12, element.radius * 0.65),
+    fill: element.textColor,
+    fontWeight: 'bold',
+    align: 'center',
+  });
+  const text = new (pixi as any).Text(element.label, textStyle);
+  text.anchor.set(0.5);
+  container.addChild(text);
+
+  container.anchor = { set() {} };
+  
+  container.updateElement = (newType: number) => {
+    const newEl = Fruits[newType];
+    graphics.clear();
+    graphics.beginFill(newEl.color);
+    graphics.lineStyle(2.5, 0xffffff, 0.9);
+    graphics.drawCircle(0, 0, newEl.radius);
+    graphics.endFill();
+    
+    text.text = newEl.label;
+    text.style.fill = newEl.textColor;
+    text.style.fontSize = Math.max(12, newEl.radius * 0.65);
+  };
+
+  return container;
+};
+
 const currentNextFruit = {
   current: 0,
   next: 0,
 };
-let currentFruitSprite: SpriteType;
-let nextFruitSprite: SpriteType;
+let currentFruitSprite: any;
+let nextFruitSprite: any;
 const setCurrentNextFruit = () => {
   let currentFruit = 0;
   let nextFruit = 0;
@@ -108,10 +306,9 @@ const setCurrentNextFruit = () => {
     },
     set(value) {
       currentFruit = value;
-      const fruit = Fruits[value];
-      const tex = Loader.shared.resources[fruit.name]?.texture;
-      if (tex) currentFruitSprite.texture = tex;
-      currentFruitSprite.scale.set(fruit.radius / fruit.imgRadius);
+      if (currentFruitSprite && currentFruitSprite.updateElement) {
+        currentFruitSprite.updateElement(value);
+      }
     },
   });
   Object.defineProperty(currentNextFruit, 'next', {
@@ -120,10 +317,9 @@ const setCurrentNextFruit = () => {
     },
     set(value) {
       nextFruit = value;
-      const fruit = Fruits[value];
-      const tex = Loader.shared.resources[fruit.name]?.texture;
-      if (tex) nextFruitSprite.texture = tex;
-      nextFruitSprite.scale.set(fruit.radius / fruit.imgRadius);
+      if (nextFruitSprite && nextFruitSprite.updateElement) {
+        nextFruitSprite.updateElement(value);
+      }
     },
   });
 };
@@ -143,20 +339,20 @@ const createFruit = (id: number, x = Width / 2) => {
   app.stage.addChild(sprite);
   fruits[fruitId++] = { body: fruitBody, sprite, spawnTime: Date.now() };
   currentNextFruit.current = currentNextFruit.next;
-  if (fruitId < 4) currentNextFruit.next = Math.floor(Math.random() * 2);
-  else if (fruitId < 8) currentNextFruit.next = Math.floor(Math.random() * 3);
-  else if (fruitId < 16) currentNextFruit.next = Math.round(Math.random() * 3.5);
-  else currentNextFruit.next = Math.round(Math.random() * 4);
+  
+  // 从已解锁的初始/化学元素池中随机选择下一个
+  const idx = Math.floor(Math.random() * unlockedElements.length);
+  currentNextFruit.next = unlockedElements[idx];
 };
 
 const animationFruits: Array<{
-  sprite: SpriteType;
+  sprite: any;
   targetScale: number;
   currentScale: number;
   progress: number;
 }> = [];
 
-/** 两同种水果是否重叠（世界坐标） */
+/** 两同种或可反应元素是否重叠（世界坐标） */
 function areOverlapping(idA: number, idB: number): boolean {
   const fa = fruits[idA];
   const fb = fruits[idB];
@@ -165,7 +361,12 @@ function areOverlapping(idA: number, idB: number): boolean {
   const posB = fb.body.GetPosition();
   const typeA = fa.body.GetUserData().type;
   const typeB = fb.body.GetUserData().type;
-  if (typeA !== typeB || typeA >= 10) return false;
+  
+  const nameA = Fruits[typeA].name;
+  const nameB = Fruits[typeB].name;
+  const reaction = getReaction(nameA, nameB);
+  if (!reaction) return false;
+  
   const rA = Fruits[typeA].radius / Ratio;
   const rB = Fruits[typeB].radius / Ratio;
   const dx = posA.x - posB.x;
@@ -176,7 +377,7 @@ function areOverlapping(idA: number, idB: number): boolean {
 
 const doWithContactedFruits = () => {
   contactedFruits.forEach((maxId, minId) => {
-    if (!areOverlapping(minId, maxId)) return; // 已分离则取消本次合成
+    if (!areOverlapping(minId, maxId)) return;
     let top = fruits[maxId];
     let bottom = fruits[minId];
     if (top.body.GetPosition().y > bottom.body.GetPosition().y) {
@@ -184,22 +385,55 @@ const doWithContactedFruits = () => {
       top = bottom;
       bottom = mid;
     }
-    bottom.body.DestroyFixture(bottom.body.GetFixtureList()!);
+    
     const data = bottom.body.GetUserData();
-    bottom.body.CreateFixture(fruitFixtureDefs[data.type + 1]);
-    bottom.body.SetUserData({ ...data, type: data.type + 1 });
+    const topData = top.body.GetUserData();
+    const nameA = Fruits[data.type].name;
+    const nameB = Fruits[topData.type].name;
+    const reaction = getReaction(nameA, nameB);
+    if (!reaction) return;
+    
+    const productType = Fruits.findIndex(f => f.name === reaction.products[0]);
+    if (productType === -1) return;
+    
+    bottom.body.DestroyFixture(bottom.body.GetFixtureList()!);
+    bottom.body.CreateFixture(fruitFixtureDefs[productType]);
+    bottom.body.SetUserData({ ...data, type: productType });
+    
     mergingFruitSet.delete(minId);
     mergingFruitSet.delete(maxId);
     delete fruits[top.body.GetUserData().id];
     world.DestroyBody(top.body);
     app.stage.removeChild(top.sprite);
-    const newFruit = Fruits[data.type + 1];
-    bottom.sprite.texture = Loader.shared.resources[newFruit.name].texture!;
+    
+    const newFruit = Fruits[productType];
+    if (bottom.sprite.updateElement) {
+      bottom.sprite.updateElement(productType);
+    }
     playSound('/sounds/merge.mp3');
 
+    // 记录反应
+    reactionHistory.push(reaction.equation);
+    
+    // 加入生成随机池
+    if (!unlockedElements.includes(productType)) {
+      unlockedElements.push(productType);
+      console.log(`[Chemistry] Unlocked next random pool element: ${newFruit.label}`);
+    }
+    
+    // 物理及反应特效
+    const pos = bottom.body.GetPosition();
+    if (reaction.gasCount && reaction.gasType) {
+      const gasEl = Fruits.find(f => f.name === reaction.gasType);
+      spawnGasBubbles(pos.x, pos.y, reaction.gasCount, gasEl?.label || reaction.gasType);
+    }
+    if (reaction.heat) {
+      triggerHeatWave(pos.x, pos.y, reaction.heat);
+    }
+
     // 添加缩放动画
-    const targetScale = newFruit.radius / newFruit.imgRadius;
-    const startScale = targetScale * 0.5; // 从 50% 大小开始
+    const targetScale = 1;
+    const startScale = 0.5;
     bottom.sprite.scale.set(startScale);
 
     animationFruits.push({
@@ -212,7 +446,7 @@ const doWithContactedFruits = () => {
   contactedFruits.clear();
 };
 
-/** 每帧检测同种水果是否重叠，重叠则加入待合成（不关接触，靠低 restitution 实现粘住） */
+/** 每帧检测同种或可反应元素是否重叠 */
 function checkOverlapAndEnqueueMerge() {
   const ids = Object.keys(fruits).map(Number);
   for (let i = 0; i < ids.length; i++) {
@@ -229,6 +463,7 @@ function checkOverlapAndEnqueueMerge() {
     }
   }
 }
+
 
 const loop = () => {
   const now = Date.now();
@@ -254,6 +489,39 @@ const loop = () => {
 
   checkOverlapAndEnqueueMerge();
   doWithContactedFruits();
+
+  // 更新气泡浮力和位置
+  for (let i = gasBubbles.length - 1; i >= 0; i--) {
+    const b = gasBubbles[i];
+    b.body.ApplyForceToCenter({ x: 0, y: -0.005 }); // 微弱浮力
+    const pos = b.body.GetPosition();
+    b.sprite.x = pos.x * Ratio;
+    b.sprite.y = pos.y * Ratio;
+    
+    const age = now - b.createdAt;
+    if (pos.y * Ratio < TOP_LINE_Y || age > 2500) {
+      world.DestroyBody(b.body);
+      app.stage.removeChild(b.sprite);
+      gasBubbles.splice(i, 1);
+    }
+  }
+
+  // 更新热力波
+  for (let i = heatWaves.length - 1; i >= 0; i--) {
+    const hw = heatWaves[i];
+    hw.progress += 0.04;
+    if (hw.progress >= 1) {
+      app.stage.removeChild(hw.graphics);
+      heatWaves.splice(i, 1);
+    } else {
+      hw.currentRadius = hw.maxRadius * hw.progress;
+      hw.graphics.clear();
+      hw.graphics.lineStyle(3, 0xff3300, 1 - hw.progress);
+      hw.graphics.beginFill(0xff8800, 0.15 * (1 - hw.progress));
+      hw.graphics.drawCircle(hw.x * Ratio, hw.y * Ratio, hw.currentRadius);
+      hw.graphics.endFill();
+    }
+  }
 
   // 更新合成动画（步进越小动画越慢）
   const ANIM_PROGRESS_STEP = 0.008;
@@ -542,10 +810,30 @@ export const clearGame = () => {
   // 删除所有水果
   Object.keys(fruits).forEach((id) => {
     const fruit = fruits[id];
-    world.DestroyBody(fruit.body);
-    app.stage.removeChild(fruit.sprite);
+    if (fruit) {
+      world.DestroyBody(fruit.body);
+      app.stage.removeChild(fruit.sprite);
+    }
     delete fruits[id];
   });
+
+  // 清除所有气泡
+  gasBubbles.forEach((b) => {
+    world.DestroyBody(b.body);
+    app.stage.removeChild(b.sprite);
+  });
+  gasBubbles.length = 0;
+
+  // 清除热力波
+  heatWaves.forEach((hw) => {
+    app.stage.removeChild(hw.graphics);
+  });
+  heatWaves.length = 0;
+
+  // 清空化学反应统计
+  reactionHistory.length = 0;
+  unlockedElements.length = 0;
+  unlockedElements.push(0, 1, 2, 3, 4, 5); // 重置为默认基础元素
 
   // 清空接触和合并状态
   contactedFruits.clear();

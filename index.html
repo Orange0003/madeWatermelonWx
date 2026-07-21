@@ -29,9 +29,10 @@
       <button type="button" id="textureTipClose">知道了</button>
     </div>
     <div id="failOverlay" class="fail-overlay" style="display: none;">
-      <div class="fail-box">
-        <p class="fail-text">失败了</p>
-        <button id="failConfirmBtn" class="control-btn">确认</button>
+      <div class="fail-box" style="max-height: 80vh; overflow-y: auto; max-width: 90%;">
+        <p class="fail-text">容器溢出 (游戏结束)</p>
+        <div id="failSummary" style="text-align: left; font-size: 13px; color: #4a5568; white-space: pre-wrap; margin: 15px 0; max-height: 50vh; overflow-y: auto; border: 1px solid #e2e8f0; padding: 10px; border-radius: 8px; background: #f7fafc; line-height: 1.6;"></div>
+        <button id="failConfirmBtn" class="control-btn">重新开始</button>
       </div>
     </div>
     <footer></footer>

@@ -1,7 +1,7 @@
 import pixi from './pixi';
 import { Fruits, Height, Width } from './config';
 import app from './app';
-import { init, saveGame, loadGame, clearGame, setGameOverCallback } from './core';
+import { init, saveGame, loadGame, clearGame, setGameOverCallback, reactionHistory } from './core';
 import './index.css';
 
 const isWx = typeof wx !== 'undefined';
@@ -113,25 +113,83 @@ if (!isWx) {
   root.appendChild(canvas);
 }
 
-
-
 // 先重置 Loader，避免热更新或重复加载导致旧错误状态
 if (typeof Loader.shared.reset === 'function') Loader.shared.reset();
 
-function onLoadComplete() {
-  console.log('纹理加载完成');
-  Fruits.forEach((f, idx) => {
-    const tex = pixi.utils.TextureCache[f.name] || pixi.utils.TextureCache[images[idx]];
-    if (!tex) { hasTextureError = true; }
-    console.log(`${f.name}: 纹理存在=${!!tex}`);
+function getReactionSummaryText(): string {
+  if (reactionHistory.length === 0) {
+    return '本局未发生任何化学反应。';
+  }
+  
+  const combination: string[] = [];
+  const decomposition: string[] = [];
+  const displacement: string[] = [];
+  const doubleDisplacement: string[] = [];
+  const redox: string[] = [];
+  const others: string[] = [];
+  
+  reactionHistory.forEach(eq => {
+    if (eq.includes('→')) {
+      const parts = eq.split('→');
+      const left = parts[0].trim();
+      
+      if (left.includes('H₂CO₃') || left.includes('H₂O₂')) {
+        decomposition.push(eq);
+      } else if (left.includes('Zn') && left.includes('HCl')) {
+        displacement.push(eq);
+      } else if (left.includes('HCl') && left.includes('NaOH')) {
+        doubleDisplacement.push(eq);
+      } else if (left.includes('H₂') && left.includes('O₂')) {
+        redox.push(eq);
+        combination.push(eq);
+      } else if (left.includes('C') && left.includes('O₂')) {
+        redox.push(eq);
+        combination.push(eq);
+      } else if (left.includes('Na') && left.includes('Cl')) {
+        redox.push(eq);
+        combination.push(eq);
+      } else if (left.includes('H') || left.includes('O')) {
+        combination.push(eq);
+      } else {
+        others.push(eq);
+      }
+    } else {
+      others.push(eq);
+    }
   });
-  if (hasTextureError) showTextureTip();
+
+  let summary = '🧪【本局化学反应方程式总结】\n\n';
+  if (combination.length > 0) {
+    summary += `🔹 化合反应 (${combination.length}次):\n` + Array.from(new Set(combination)).map(e => `  ${e}`).join('\n') + '\n\n';
+  }
+  if (decomposition.length > 0) {
+    summary += `🔹 分解反应 (${decomposition.length}次):\n` + Array.from(new Set(decomposition)).map(e => `  ${e}`).join('\n') + '\n\n';
+  }
+  if (displacement.length > 0) {
+    summary += `🔹 置换反应 (${displacement.length}次):\n` + Array.from(new Set(displacement)).map(e => `  ${e}`).join('\n') + '\n\n';
+  }
+  if (doubleDisplacement.length > 0) {
+    summary += `🔹 复分解/中和反应 (${doubleDisplacement.length}次):\n` + Array.from(new Set(doubleDisplacement)).map(e => `  ${e}`).join('\n') + '\n\n';
+  }
+  if (redox.length > 0) {
+    summary += `🔹 氧化还原反应 (${redox.length}次):\n` + Array.from(new Set(redox)).map(e => `  ${e}`).join('\n') + '\n\n';
+  }
+  if (others.length > 0) {
+    summary += `🔹 其他反应 (${others.length}次):\n` + Array.from(new Set(others)).map(e => `  ${e}`).join('\n') + '\n';
+  }
+  
+  return summary;
+}
+
+function onLoadComplete() {
+  console.log('化学元素合并大消除准备就绪');
 
   setGameOverCallback(() => {
+    const summary = getReactionSummaryText();
     if (isWx) {
       wx.showModal({
-        title: '游戏结束',
-        content: '大西瓜合成失败了，重新来过吧！',
+        title: '游戏结束 (容器溢出)',
+        content: summary,
         confirmText: '重新开始',
         showCancel: false,
         success() {
@@ -140,6 +198,10 @@ function onLoadComplete() {
       });
     } else {
       const el = document.getElementById('failOverlay');
+      const summaryEl = document.getElementById('failSummary');
+      if (summaryEl) {
+        summaryEl.textContent = summary;
+      }
       if (el) el.style.display = 'flex';
     }
   });
@@ -152,26 +214,16 @@ if (isWx) {
   const loadTask = (wx as any).loadSubpackage({
     name: 'sub_resources',
     success: () => {
-      console.log('分包 sub_resources 加载成功，开始加载纹理（wx）...', images);
-      loadImagesWx().then(onLoadComplete);
+      onLoadComplete();
     },
     fail: (err: any) => {
       console.error('分包 sub_resources 加载失败:', err);
-      // 降级处理：即使分包加载失败，也尝试继续初始化游戏以防白屏
-      loadImagesWx().then(onLoadComplete);
+      onLoadComplete();
     }
   });
 } else {
-  // Web 浏览器：使用标准 PIXI Loader
-  console.log('开始加载纹理...', images);
-  Loader.shared.add(images).load((loader, resources) => {
-    // 确保用 config 的 name（如 /fruits/fruit_1.png）也能取到，避免 Loader 用完整 URL 当 key
-    Fruits.forEach((f, idx) => {
-      const res = resources[images[idx]] || resources[f.name];
-      if (res?.texture && !(resources as any)[f.name]) (resources as any)[f.name] = res;
-    });
-    onLoadComplete();
-  });
+  // Web 浏览器：因为使用动态矢量绘制，直接进入初始化
+  onLoadComplete();
 }
 
 // 纹理加载失败时不弹窗阻塞，只打日志并在页面上提示
