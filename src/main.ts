@@ -1,7 +1,12 @@
 import pixi from './pixi';
-import { Fruits, Height, Width } from './config';
+import { Fruits, Height, Width, formatSubscripts } from './config';
+import { Levels } from './config/levels';
 import app from './app';
-import { init, saveGame, loadGame, clearGame, setGameOverCallback, reactionHistory } from './core';
+import {
+  init, saveGame, loadGame, clearGame, setGameOverCallback, reactionHistory,
+  currentLevelId, ammoRemaining, currentLevelTarget, startLevel, setLevelCallbacks, setOnStateUpdate,
+  confirmLevelSelection
+} from './core';
 import './index.css';
 
 const isWx = typeof wx !== 'undefined';
@@ -137,6 +142,8 @@ function getReactionSummaryText(): string {
         decomposition.push(eq);
       } else if (left.includes('Zn') && left.includes('HCl')) {
         displacement.push(eq);
+      } else if (left.includes('Fe') && left.includes('HCl')) {
+        displacement.push(eq);
       } else if (left.includes('HCl') && left.includes('NaOH')) {
         doubleDisplacement.push(eq);
       } else if (left.includes('H₂') && left.includes('O₂')) {
@@ -184,28 +191,121 @@ function getReactionSummaryText(): string {
 function onLoadComplete() {
   console.log('化学元素合并大消除准备就绪');
 
+  // 绑定状态 UI 更新
+  setOnStateUpdate(() => {
+    if (isWx) return;
+    const currentLevel = Levels.find(l => l.levelId === currentLevelId) || Levels[0];
+    
+    // 更新关卡文字
+    const titleEl = document.getElementById('levelTitle');
+    const descEl = document.getElementById('levelDesc');
+    const targetEl = document.getElementById('levelTarget');
+    const selectEl = document.getElementById('levelSelect') as HTMLSelectElement | null;
+    
+    if (titleEl) titleEl.textContent = currentLevel.title;
+    if (descEl) descEl.textContent = currentLevel.description;
+    if (targetEl) targetEl.textContent = currentLevel.targetLabel;
+    if (selectEl && parseInt(selectEl.value) !== currentLevelId) {
+      selectEl.value = currentLevelId.toString();
+    }
+    
+    // 更新剩余原料球
+    const ammoListEl = document.getElementById('ammoList');
+    if (ammoListEl) {
+      ammoListEl.innerHTML = '';
+      currentLevel.spawnPool.forEach(name => {
+        const count = ammoRemaining[name] !== undefined ? ammoRemaining[name] : 0;
+        const displayLabel = Fruits.find(f => f.name === name)?.label || name;
+        
+        const item = document.createElement('div');
+        item.className = 'ammo-item';
+        item.innerHTML = `
+          <span>${displayLabel}</span>
+          <span class="ammo-badge" style="background: ${count > 0 ? '#cbd5e1' : '#fca5a5'}; color: ${count > 0 ? '#334155' : '#7f1d1d'}">${count}</span>
+        `;
+        ammoListEl.appendChild(item);
+      });
+    }
+  });
+
+  // 绑定关卡结果回调
+  setLevelCallbacks(
+    // 成功
+    () => {
+      const summary = getReactionSummaryText();
+      if (isWx) {
+        wx.showModal({
+          title: '实验成功！🎉',
+          content: '成功制备出目标物质！\n\n' + summary,
+          confirmText: '下一关',
+          showCancel: false,
+          success() {
+            const nextLevel = currentLevelId % Levels.length + 1;
+            startLevel(nextLevel);
+          }
+        });
+      } else {
+        const successEl = document.getElementById('successOverlay');
+        const successTextEl = document.getElementById('successText');
+        if (successTextEl) {
+          successTextEl.innerText = `成功提取/制备出目标物质！\n\n${summary}`;
+        }
+        if (successEl) successEl.style.display = 'flex';
+      }
+    },
+    // 失败
+    (reason) => {
+      const summary = getReactionSummaryText();
+      if (isWx) {
+        wx.showModal({
+          title: '实验失败 ⚠️',
+          content: reason + '\n\n' + summary,
+          confirmText: '重新实验',
+          showCancel: false,
+          success() {
+            startLevel(currentLevelId);
+          }
+        });
+      } else {
+        const failEl = document.getElementById('failOverlay');
+        const reasonEl = document.getElementById('failReason');
+        const summaryEl = document.getElementById('failSummary');
+        if (reasonEl) reasonEl.textContent = reason;
+        if (summaryEl) summaryEl.textContent = summary;
+        if (failEl) failEl.style.display = 'flex';
+      }
+    }
+  );
+
   setGameOverCallback(() => {
+    // 容器溢出同样导致失败
     const summary = getReactionSummaryText();
     if (isWx) {
       wx.showModal({
-        title: '游戏结束 (容器溢出)',
+        title: '实验失败 ⚠️ (原料溢出)',
         content: summary,
-        confirmText: '重新开始',
+        confirmText: '重新实验',
         showCancel: false,
         success() {
-          clearGame();
+          startLevel(currentLevelId);
         }
       });
     } else {
       const el = document.getElementById('failOverlay');
+      const reasonEl = document.getElementById('failReason');
       const summaryEl = document.getElementById('failSummary');
-      if (summaryEl) {
-        summaryEl.textContent = summary;
-      }
+      if (reasonEl) reasonEl.textContent = '容器溢出导致实验失败！';
+      if (summaryEl) summaryEl.textContent = summary;
       if (el) el.style.display = 'flex';
     }
   });
+
   init();
+  startLevel(1);
+
+  if (isWx) {
+    confirmLevelSelection(1);
+  }
 }
 
 if (isWx) {
@@ -269,10 +369,24 @@ if (!isWx && canvas && root) {
 }
 
 if (!isWx) {
-  // 绑定游戏控制按钮事件
-  document.getElementById('saveBtn')?.addEventListener('click', saveGame);
-  document.getElementById('loadBtn')?.addEventListener('click', loadGame);
-  document.getElementById('clearBtn')?.addEventListener('click', clearGame);
+  // 绑定控制按钮与重置逻辑
+  document.getElementById('clearBtn')?.addEventListener('click', () => {
+    startLevel(currentLevelId);
+  });
+
+  const levelSelect = document.getElementById('levelSelect') as HTMLSelectElement | null;
+  levelSelect?.addEventListener('change', () => {
+    if (levelSelect) {
+      startLevel(parseInt(levelSelect.value));
+    }
+  });
+
+  document.getElementById('nextLevelBtn')?.addEventListener('click', () => {
+    const successOverlay = document.getElementById('successOverlay');
+    if (successOverlay) successOverlay.style.display = 'none';
+    const nextLevel = currentLevelId % Levels.length + 1;
+    startLevel(nextLevel);
+  });
 
   document.getElementById('failConfirmBtn')?.addEventListener('click', () => {
     clearGame();

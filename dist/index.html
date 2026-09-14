@@ -15,26 +15,60 @@
     <title>合成大西瓜</title>
     <script src="/madeWatermelon/box2d.min.js"></script>
     <script src="/madeWatermelon/pixi-6.4.2.min.js"></script>
-    <script type="module" crossorigin src="/madeWatermelon/assets/index-CKWOL-v2.js"></script>
-    <link rel="stylesheet" crossorigin href="/madeWatermelon/assets/index-BuxYoA_e.css">
+    <script type="module" crossorigin src="/madeWatermelon/assets/index-D-AH4Vel.js"></script>
+    <link rel="stylesheet" crossorigin href="/madeWatermelon/assets/index-CQ-vRhce.css">
   <link rel="manifest" href="/madeWatermelon/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/madeWatermelon/registerSW.js"></script></head>
   <body>
     <div id="root"></div>
     <div class="game-controls">
-      <button id="saveBtn" class="control-btn">保存</button>
-      <button id="loadBtn" class="control-btn">加载</button>
-      <button id="clearBtn" class="control-btn">清空</button>
+      <div class="control-row">
+        <label for="levelSelect" style="font-size: 11px; font-weight: 600; color: #4a5568;">选择实验：</label>
+        <select id="levelSelect" class="control-select">
+          <option value="1">关卡 1：黄金提纯</option>
+          <option value="2">关卡 2：中和废酸</option>
+          <option value="3">关卡 3：碳酸制造</option>
+        </select>
+      </div>
+      <button id="clearBtn" class="control-btn">重置本关</button>
+      <button id="saveBtn" class="control-btn" style="display:none;">保存</button>
+      <button id="loadBtn" class="control-btn" style="display:none;">加载</button>
       <button id="installBtn" class="control-btn" style="display: none;">安装应用</button>
     </div>
+
+    <!-- 关卡任务面板 -->
+    <div class="level-info-panel">
+      <h3 id="levelTitle">初级化学任务：提纯黄金</h3>
+      <p id="levelDesc">含金废液中富含三氯化金（AuCl₃），请通过更活泼的铁单质（Fe）将黄金置换并还原出来！</p>
+      <div class="target-box">制备目标：<span id="levelTarget">Au</span></div>
+    </div>
+
+    <!-- 剩余弹药面板 -->
+    <div class="ammo-panel">
+      <div class="ammo-title">🧪 剩余原料球：</div>
+      <div id="ammoList" class="ammo-list"></div>
+    </div>
+
     <div id="textureTip" class="texture-tip" style="display: none;">
       纹理未加载：请将 fruit_1.png～fruit_11.png 放入项目的 <strong>public/fruits/</strong> 目录后刷新页面。
       <button type="button" id="textureTipClose">知道了</button>
     </div>
+
+    <!-- 实验成功遮罩 -->
+    <div id="successOverlay" class="success-overlay" style="display: none;">
+      <div class="success-box">
+        <p class="success-title">🎉 实验成功！</p>
+        <p id="successText" style="color: #4a5568; margin-bottom: 20px;">成功提纯/制备出目标物质！</p>
+        <button id="nextLevelBtn" class="control-btn" style="background: linear-gradient(135deg, #48bb78 0%, #38a169 100%); min-width: 100px;">进行下个实验</button>
+      </div>
+    </div>
+
+    <!-- 实验失败遮罩 -->
     <div id="failOverlay" class="fail-overlay" style="display: none;">
       <div class="fail-box" style="max-height: 80vh; overflow-y: auto; max-width: 90%;">
-        <p class="fail-text">容器溢出 (游戏结束)</p>
-        <div id="failSummary" style="text-align: left; font-size: 13px; color: #4a5568; white-space: pre-wrap; margin: 15px 0; max-height: 50vh; overflow-y: auto; border: 1px solid #e2e8f0; padding: 10px; border-radius: 8px; background: #f7fafc; line-height: 1.6;"></div>
-        <button id="failConfirmBtn" class="control-btn">重新开始</button>
+        <p class="fail-title">⚠️ 实验失败</p>
+        <p id="failReason" class="fail-text" style="font-size: 15px; color: #e53e3e; margin: 5px 0 15px;">原料小球用尽，未能成功制备/提纯目标！</p>
+        <div id="failSummary" style="text-align: left; font-size: 13px; color: #4a5568; white-space: pre-wrap; margin: 15px 0; max-height: 40vh; overflow-y: auto; border: 1px solid #e2e8f0; padding: 10px; border-radius: 8px; background: #f7fafc; line-height: 1.6;"></div>
+        <button id="failConfirmBtn" class="control-btn">重新实验</button>
       </div>
     </div>
     <footer></footer>

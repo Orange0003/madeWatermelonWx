@@ -12,58 +12,204 @@ const Ratio = 35;
 const TimeStep = 1 / 120;
 const VelocityIterations = 10;
 const PositionIterations = 10;
-const isMobile = "ontouchstart" in window || window.innerWidth < 768;
-const Gravity = isMobile ? 8.5 : 6;
+const isMobile = typeof wx !== "undefined" || "ontouchstart" in window || window.innerWidth < 768;
+const Gravity = isMobile ? 22 : 18;
 const Fruits = [
-  { name: "H", label: "H", radius: 24, imgRadius: 24, color: 9684477, textColor: 1981066 },
+  { name: "H", label: "H", category: "nonmetal", cation: "H", cationVal: 1, radius: 24, imgRadius: 24, color: 9684477, textColor: 1981066 },
   // 0: 氢
-  { name: "O", label: "O", radius: 28, imgRadius: 28, color: 16557477, textColor: 8330525 },
+  { name: "O", label: "O", category: "nonmetal", radius: 28, imgRadius: 28, color: 16557477, textColor: 8330525 },
   // 1: 氧
-  { name: "C", label: "C", radius: 32, imgRadius: 32, color: 7041664, textColor: 16777215 },
+  { name: "C", label: "C", category: "nonmetal", radius: 32, imgRadius: 32, color: 7041664, textColor: 16777215 },
   // 2: 碳
-  { name: "Na", label: "Na", radius: 36, imgRadius: 36, color: 16638023, textColor: 7421714 },
+  { name: "Na", label: "Na", category: "metal", cation: "Na", cationVal: 1, radius: 36, imgRadius: 36, color: 16638023, textColor: 7421714 },
   // 3: 钠
-  { name: "Cl", label: "Cl", radius: 38, imgRadius: 38, color: 8843180, textColor: 1332013 },
+  { name: "Cl", label: "Cl", category: "nonmetal", anion: "Cl", anionVal: 1, radius: 38, imgRadius: 38, color: 8843180, textColor: 1332013 },
   // 4: 氯
-  { name: "Zn", label: "Zn", radius: 42, imgRadius: 42, color: 10875900, textColor: 1461859 },
+  { name: "Zn", label: "Zn", category: "metal", cation: "Zn", cationVal: 2, radius: 42, imgRadius: 42, color: 10875900, textColor: 1461859 },
   // 5: 锌
-  { name: "H2", label: "H₂", radius: 46, imgRadius: 46, color: 12573694, textColor: 1982639 },
-  // 6: 氢气
-  { name: "O2", label: "O₂", radius: 52, imgRadius: 52, color: 16698058, textColor: 10033947 },
-  // 7: 氧气
-  { name: "CO2", label: "CO₂", radius: 58, imgRadius: 58, color: 4937059, textColor: 16382715 },
-  // 8: 二氧化碳
-  { name: "H2O", label: "H₂O", radius: 64, imgRadius: 64, color: 3900150, textColor: 16777215 },
-  // 9: 水
-  { name: "NaCl", label: "NaCl", radius: 70, imgRadius: 70, color: 15987958, textColor: 2042167 },
-  // 10: 食盐
-  { name: "HCl", label: "HCl", radius: 76, imgRadius: 76, color: 11006928, textColor: 417606 },
-  // 11: 盐酸
-  { name: "NaOH", label: "NaOH", radius: 82, imgRadius: 82, color: 16707722, textColor: 8736014 },
-  // 12: 氢氧化钠
-  { name: "H2CO3", label: "H₂CO₃", radius: 90, imgRadius: 90, color: 14870768, textColor: 3359061, unstable: true, decompProducts: ["H2O", "CO2"] },
-  // 13: 碳酸
-  { name: "ZnCl2", label: "ZnCl₂", radius: 100, imgRadius: 100, color: 10090212, textColor: 1138265 }
-  // 14: 氯化锌
+  { name: "Fe", label: "Fe", category: "metal", cation: "Fe", cationVal: 2, radius: 44, imgRadius: 44, color: 9741240, textColor: 988970 },
+  // 6: 铁
+  { name: "Cu", label: "Cu", category: "metal", cation: "Cu", cationVal: 2, radius: 45, imgRadius: 45, color: 16347926, textColor: 16777215 },
+  // 7: 铜
+  { name: "Au", label: "Au", category: "metal", cation: "Au", cationVal: 3, radius: 48, imgRadius: 48, color: 16096779, textColor: 16777215 },
+  // 8: 金
+  { name: "H2", label: "H₂", category: "gas", radius: 52, imgRadius: 52, color: 12573694, textColor: 1982639 },
+  // 9: 氢气
+  { name: "O2", label: "O₂", category: "gas", radius: 56, imgRadius: 56, color: 16698058, textColor: 10033947 },
+  // 10: 氧气
+  { name: "CO2", label: "CO₂", category: "acid_oxide", radius: 62, imgRadius: 62, color: 4937059, textColor: 16382715 },
+  // 11: 二氧化碳
+  { name: "CO", label: "CO", category: "gas", radius: 50, imgRadius: 50, color: 10265519, textColor: 2042167 },
+  // 12: 一氧化碳
+  { name: "H2O", label: "H₂O", category: "water", radius: 68, imgRadius: 68, color: 3900150, textColor: 16777215 },
+  // 13: 水
+  { name: "NaCl", label: "NaCl", category: "salt", cation: "Na", cationVal: 1, anion: "Cl", anionVal: 1, radius: 74, imgRadius: 74, color: 15987958, textColor: 2042167 },
+  // 14: 食盐
+  { name: "HCl", label: "HCl", category: "acid", cation: "H", cationVal: 1, anion: "Cl", anionVal: 1, radius: 80, imgRadius: 80, color: 11006928, textColor: 417606 },
+  // 15: 盐酸
+  { name: "NaOH", label: "NaOH", category: "base", cation: "Na", cationVal: 1, anion: "OH", anionVal: 1, radius: 86, imgRadius: 86, color: 16707722, textColor: 8736014 },
+  // 16: 氢氧化钠
+  { name: "H2CO3", label: "H₂CO₃", category: "acid", cation: "H", cationVal: 1, anion: "CO3", anionVal: 2, radius: 92, imgRadius: 92, color: 14870768, textColor: 3359061, unstable: true, decompProducts: ["H2O", "CO2"] },
+  // 17: 碳酸
+  { name: "ZnCl2", label: "ZnCl₂", category: "salt", cation: "Zn", cationVal: 2, anion: "Cl", anionVal: 1, radius: 98, imgRadius: 98, color: 10090212, textColor: 1138265 },
+  // 18: 氯化锌
+  { name: "FeCl2", label: "FeCl₂", category: "salt", cation: "Fe", cationVal: 2, anion: "Cl", anionVal: 1, radius: 96, imgRadius: 96, color: 14482663, textColor: 1467700 },
+  // 19: 氯化铁 (亚铁)
+  { name: "AuCl3", label: "AuCl₃", category: "salt", cation: "Au", cationVal: 3, anion: "Cl", anionVal: 1, radius: 104, imgRadius: 104, color: 16708551, textColor: 9584654 },
+  // 20: 氯化金
+  { name: "CuSO4", label: "CuSO₄", category: "salt", cation: "Cu", cationVal: 2, anion: "SO4", anionVal: 2, radius: 94, imgRadius: 94, color: 14412542, textColor: 1982639 },
+  // 21: 硫酸铜
+  { name: "FeSO4", label: "FeSO₄", category: "salt", cation: "Fe", cationVal: 2, anion: "SO4", anionVal: 2, radius: 97, imgRadius: 97, color: 13433841, textColor: 1138265 }
+  // 22: 硫酸亚铁
 ];
-const ChemicalReactions = {
-  "H+H": { equation: "2H → H₂", products: ["H2"], type: "化合反应" },
-  "O+O": { equation: "2O → O₂", products: ["O2"], type: "化合反应" },
-  "H2+O2": { equation: "2H₂ + O₂ → 2H₂O", products: ["H2O"], type: "化合反应 / 氧化还原反应", heat: 80 },
-  "C+O2": { equation: "C + O₂ → CO₂", products: ["CO2"], type: "化合反应 / 氧化还原反应", heat: 60 },
-  "Na+Cl": { equation: "2Na + Cl₂ → 2NaCl", products: ["NaCl"], type: "化合反应 / 氧化还原反应", heat: 40 },
-  "H2+Cl": { equation: "H₂ + Cl₂ → 2HCl", products: ["HCl"], type: "化合反应 / 氧化还原反应", heat: 30 },
-  "H2O+CO2": { equation: "H₂O + CO₂ → H₂CO₃", products: ["H2CO3"], type: "化合反应" },
-  "Zn+HCl": { equation: "Zn + 2HCl → ZnCl₂ + H₂↑", products: ["ZnCl2"], type: "置换反应", gasCount: 6, gasType: "H2" },
-  "HCl+NaOH": { equation: "HCl + NaOH → NaCl + H₂O", products: ["NaCl", "H2O"], type: "复分解反应 / 中和反应", heat: 50 }
-};
+function formatSubscripts(formula) {
+  const subs = {
+    "0": "₀",
+    "1": "₁",
+    "2": "₂",
+    "3": "₃",
+    "4": "₄",
+    "5": "₅",
+    "6": "₆",
+    "7": "₇",
+    "8": "₈",
+    "9": "₉"
+  };
+  return formula.split("").map((char) => subs[char] || char).join("");
+}
+function balanceFormula(cation, cationVal, anion, anionVal) {
+  const gcd = (a, b) => b ? gcd(b, a % b) : a;
+  const commonFactor = gcd(cationVal, anionVal);
+  const cationCount = anionVal / commonFactor;
+  const anionCount = cationVal / commonFactor;
+  let catPart = cation;
+  if (cationCount > 1) {
+    catPart += cationCount;
+  }
+  let anPart = anion;
+  const isPolyatomic = ["SO4", "CO3", "OH", "NO3"].includes(anion);
+  if (anionCount > 1) {
+    anPart = isPolyatomic ? `(${anion})${anionCount}` : `${anion}${anionCount}`;
+  }
+  return catPart + anPart;
+}
 function getReaction(nameA, nameB) {
-  const key1 = `${nameA}+${nameB}`;
-  if (ChemicalReactions[key1]) return ChemicalReactions[key1];
-  const key2 = `${nameB}+${nameA}`;
-  if (ChemicalReactions[key2]) return ChemicalReactions[key2];
+  const isMatch = (x, y) => nameA === x && nameB === y || nameA === y && nameB === x;
+  if (isMatch("H", "H")) {
+    return { equation: "2H → H₂", products: ["H2"], type: "化合反应" };
+  }
+  if (isMatch("O", "O")) {
+    return { equation: "2O → O₂", products: ["O2"], type: "化合反应" };
+  }
+  if (isMatch("H2", "O2")) {
+    return { equation: "2H₂ + O₂ → 2H₂O", products: ["H2O"], type: "化合反应 / 氧化还原反应", heat: 80, requireHeat: true };
+  }
+  if (isMatch("C", "O2")) {
+    return { equation: "C + O₂ → CO₂", products: ["CO2"], type: "化合反应 / 氧化还原反应", heat: 60, requireHeat: true };
+  }
+  if (isMatch("Na", "Cl")) {
+    return { equation: "2Na + Cl₂ → 2NaCl", products: ["NaCl"], type: "化合反应 / 氧化还原反应", heat: 40 };
+  }
+  if (isMatch("H2", "Cl")) {
+    return { equation: "H₂ + Cl₂ → 2HCl", products: ["HCl"], type: "化合反应", heat: 30 };
+  }
+  if (isMatch("H2O", "CO2")) {
+    return { equation: "H₂O + CO₂ → H₂CO₃", products: ["H2CO3"], type: "化合反应" };
+  }
+  const elA = Fruits.find((f) => f.name === nameA);
+  const elB = Fruits.find((f) => f.name === nameB);
+  if (!elA || !elB) return null;
+  const [first, second] = elA.category < elB.category ? [elA, elB] : [elB, elA];
+  if (first.category === "acid" && second.category === "base") {
+    if (first.anion && second.cation) {
+      const saltName = balanceFormula(second.cation, second.cationVal || 1, first.anion, first.anionVal || 1);
+      const eq = `${first.label} + ${second.label} → ${formatSubscripts(saltName)} + H₂O`;
+      return {
+        equation: eq,
+        products: [saltName, "H2O"],
+        type: "复分解反应 / 中和反应",
+        heat: 50
+      };
+    }
+  }
+  if (first.category === "acid" && second.category === "metal") {
+    const activitySeries = ["K", "Ca", "Na", "Mg", "Al", "Zn", "Fe", "Sn", "Pb", "H", "Cu", "Hg", "Ag", "Pt", "Au"];
+    const metalIdx = activitySeries.indexOf(second.name);
+    const hydrogenIdx = activitySeries.indexOf("H");
+    if (metalIdx !== -1 && metalIdx < hydrogenIdx && first.anion) {
+      const valency = second.cationVal || 2;
+      const saltName = balanceFormula(second.name, valency, first.anion, first.anionVal || 1);
+      const eq = `${second.label} + ${first.label} → ${formatSubscripts(saltName)} + H₂↑`;
+      return {
+        equation: eq,
+        products: [saltName],
+        type: "置换反应",
+        gasCount: 5,
+        gasType: "H2"
+      };
+    }
+  }
+  if (first.category === "metal" && second.category === "salt") {
+    const activitySeries = ["K", "Ca", "Na", "Mg", "Al", "Zn", "Fe", "Sn", "Pb", "H", "Cu", "Hg", "Ag", "Pt", "Au"];
+    const metalAIdx = activitySeries.indexOf(first.name);
+    const metalBIdx = activitySeries.indexOf(second.cation || "");
+    if (metalAIdx !== -1 && metalBIdx !== -1 && metalAIdx < metalBIdx && second.anion && second.cation) {
+      const valencyA = first.cationVal || 2;
+      const newSaltName = balanceFormula(first.name, valencyA, second.anion, second.anionVal || 1);
+      const metalBEl = Fruits.find((f) => f.name === second.cation);
+      const eq = `${first.label} + ${second.label} → ${formatSubscripts(newSaltName)} + ${metalBEl?.label || second.cation}`;
+      return {
+        equation: eq,
+        products: [newSaltName, second.cation],
+        type: "置换反应"
+      };
+    }
+  }
   return null;
 }
+const Levels = [
+  {
+    levelId: 1,
+    title: "初级化学任务：提纯黄金",
+    description: "含金废液中富含三氯化金（AuCl₃），请通过更活泼的铁单质（Fe）将黄金置换并还原出来！",
+    target: "Au",
+    targetLabel: "金 (Au)",
+    spawnPool: ["AuCl3", "Fe", "HCl"],
+    ammoLimit: {
+      "AuCl3": 4,
+      "Fe": 8,
+      "HCl": 6
+    }
+  },
+  {
+    levelId: 2,
+    title: "中级化学任务：中和废酸",
+    description: "化工厂排出了废盐酸（HCl），请用强碱氢氧化钠（NaOH）将其完美中和，生成食盐（NaCl）与水！",
+    target: "NaCl",
+    targetLabel: "食盐 (NaCl)",
+    spawnPool: ["HCl", "NaOH", "C"],
+    ammoLimit: {
+      "HCl": 6,
+      "NaOH": 6,
+      "C": 4
+    }
+  },
+  {
+    levelId: 3,
+    title: "高级化学任务：碳酸制造",
+    description: "常温下碳与氧气不反应。请利用放热的酸碱中和反应（HCl + NaOH）释放的高温热浪，引燃碳（C）与氧气（O₂）合成二氧化碳（CO₂），最终与水（H₂O）化合生成碳酸（H₂CO₃）！",
+    target: "H2CO3",
+    targetLabel: "碳酸 (H₂CO₃)",
+    spawnPool: ["C", "O2", "H2O", "HCl", "NaOH"],
+    ammoLimit: {
+      "C": 4,
+      "O2": 4,
+      "H2O": 4,
+      "HCl": 4,
+      "NaOH": 4
+    }
+  }
+];
 var GLSL_TO_SINGLE_SETTERS = {
   float: function(gl, location, cv, v) {
     if (cv !== v) {
@@ -297,12 +443,25 @@ function install(_a) {
     }
   });
 }
-const isWx$2 = typeof wx !== "undefined";
-const wxCanvas = isWx$2 ? window.canvas : void 0;
-const wxRenderWidth = isWx$2 && wxCanvas?.width ? wxCanvas.width : Width;
-const wxRenderHeight = isWx$2 && wxCanvas?.height ? wxCanvas.height : Height;
+const isWx$3 = typeof wx !== "undefined";
+if (isWx$3 && window.canvas) {
+  const c = window.canvas;
+  if (typeof c.addEventListener !== "function") {
+    c.addEventListener = function(type, listener, options) {
+      console.log(`[wx-canvas-patch] addEventListener stubbed: ${type}`);
+    };
+  }
+  if (typeof c.removeEventListener !== "function") {
+    c.removeEventListener = function(type, listener, options) {
+      console.log(`[wx-canvas-patch] removeEventListener stubbed: ${type}`);
+    };
+  }
+}
+const wxCanvas = isWx$3 ? window.canvas : void 0;
+const wxRenderWidth = isWx$3 && wxCanvas?.width ? wxCanvas.width : Width;
+const wxRenderHeight = isWx$3 && wxCanvas?.height ? wxCanvas.height : Height;
 function patchPixiResizeForWxScreenCanvas() {
-  if (!isWx$2) return;
+  if (!isWx$3) return;
   const AbstractRenderer = pixi.AbstractRenderer;
   const rendererProto = AbstractRenderer?.prototype;
   if (!rendererProto || rendererProto.__wxScreenCanvasResizePatched) {
@@ -339,7 +498,7 @@ function patchPixiResizeForWxScreenCanvas() {
   rendererProto.__wxScreenCanvasResizePatched = true;
 }
 function createWxWebGLContext() {
-  if (!isWx$2) return void 0;
+  if (!isWx$3) return void 0;
   const canvas2 = window.canvas;
   if (!canvas2 || typeof canvas2.getContext !== "function") {
     console.warn("[wx-pixi-context] screen canvas is unavailable");
@@ -375,20 +534,20 @@ const app = new pixi.Application({
   width: wxRenderWidth,
   height: wxRenderHeight,
   antialias: false,
-  autoStart: !isWx$2,
+  autoStart: !isWx$3,
   sharedTicker: false,
   backgroundColor: 16771229,
   backgroundAlpha: 1,
   clearBeforeRender: true,
   preserveDrawingBuffer: false,
-  useContextAlpha: !isWx$2,
-  view: isWx$2 ? window.canvas : void 0,
-  context: isWx$2 ? wxWebGLContext : void 0
+  useContextAlpha: !isWx$3,
+  view: isWx$3 ? window.canvas : void 0,
+  context: isWx$3 ? wxWebGLContext : void 0
 });
 let stageScale = 1;
 let offsetX = 0;
 let offsetY = 0;
-if (isWx$2) {
+if (isWx$3) {
   stageScale = Math.min(wxRenderWidth / Width, wxRenderHeight / Height);
   offsetX = (wxRenderWidth - Width * stageScale) / 2;
   offsetY = (wxRenderHeight - Height * stageScale) / 2;
@@ -404,12 +563,12 @@ if (isWx$2) {
   });
 }
 const b2 = window.b2;
-const isWx$1 = typeof wx !== "undefined";
+const isWx$2 = typeof wx !== "undefined";
 const base$1 = "";
 const basePath$1 = base$1.replace(/\/+$/, "") || "";
 function resolveUrl(path) {
   const p = path.startsWith("/") ? path.slice(1) : path;
-  if (isWx$1) {
+  if (isWx$2) {
     return `sub_resources/${p}`;
   }
   return basePath$1 ? `${basePath$1}/${p}` : `/${p}`;
@@ -442,6 +601,7 @@ if (pixi && pixi.resources && pixi.resources.CanvasResource) {
     return originalTest(source);
   };
 }
+const isWx$1 = typeof wx !== "undefined";
 pixi.Graphics;
 const world = new b2.World({ x: 0, y: Gravity });
 const TOP_LINE_Y = 20;
@@ -454,7 +614,166 @@ let gameOverCallback = () => {
 const setGameOverCallback = (cb) => {
   gameOverCallback = cb;
 };
+let levelClearedCallback = () => {
+};
+let levelFailedCallback = () => {
+};
+const setLevelCallbacks = (cleared, failed) => {
+  levelClearedCallback = cleared;
+  levelFailedCallback = failed;
+};
+let onStateUpdate = () => {
+};
+const setOnStateUpdate = (cb) => {
+  onStateUpdate = cb;
+};
 let dangerLine;
+let currentLevelId = 1;
+const ammoRemaining = {};
+let currentLevelTarget = "Au";
+let hudContainer;
+let hudBg;
+let hudTitleText;
+let hudTargetText;
+let hudAmmoText;
+let selectLevelBtn;
+let resetLevelBtn;
+const showLevelSelector = () => {
+  if (isWx$1) {
+    wx.showActionSheet({
+      itemList: Levels.map((l) => `关卡 ${l.levelId}：${l.title.replace("化学任务：", "").replace("任务：", "")}`),
+      success: (res) => {
+        const selectedId = res.tapIndex + 1;
+        confirmLevelSelection(selectedId);
+      }
+    });
+  } else {
+    const levelList = Levels.map((l) => `${l.levelId}. ${l.title}`).join("\n");
+    const res = prompt(`请输入关卡编号 (1-${Levels.length})：
+
+${levelList}`, currentLevelId.toString());
+    if (res) {
+      const selectedId = parseInt(res);
+      if (selectedId >= 1 && selectedId <= Levels.length) {
+        startLevel(selectedId);
+      }
+    }
+  }
+};
+const confirmLevelSelection = (levelId) => {
+  const level = Levels.find((l) => l.levelId === levelId) || Levels[0];
+  if (isWx$1) {
+    wx.showModal({
+      title: level.title,
+      content: `${level.description}
+
+🎯 目标产物: ${level.targetLabel}
+🧪 初始配给: ${Object.entries(level.ammoLimit).map(([k, v]) => `${Fruits.find((f) => f.name === k)?.label || k}(${v})`).join(", ")}`,
+      confirmText: "开始实验",
+      cancelText: "重新选择",
+      success: (res) => {
+        if (res.confirm) {
+          startLevel(levelId);
+        } else if (res.cancel) {
+          showLevelSelector();
+        }
+      }
+    });
+  } else {
+    startLevel(levelId);
+  }
+};
+const createHUD = () => {
+  if (hudContainer) {
+    app.stage.removeChild(hudContainer);
+  }
+  hudContainer = new pixi.Container();
+  hudBg = new pixi.Graphics();
+  hudBg.beginFill(16708551, 0.95);
+  hudBg.lineStyle(1.5, 14251782, 0.4);
+  hudBg.drawRoundedRect(10, 10, Width - 20, 100, 12);
+  hudBg.endFill();
+  hudContainer.addChild(hudBg);
+  const titleStyle = new pixi.TextStyle({
+    fontFamily: "Arial",
+    fontSize: 16,
+    fontWeight: "bold",
+    fill: 7877903
+  });
+  hudTitleText = new pixi.Text("载入中...", titleStyle);
+  hudTitleText.x = 25;
+  hudTitleText.y = 20;
+  hudContainer.addChild(hudTitleText);
+  const targetStyle = new pixi.TextStyle({
+    fontFamily: "Arial",
+    fontSize: 12,
+    fill: 9584654
+  });
+  hudTargetText = new pixi.Text("", targetStyle);
+  hudTargetText.x = 25;
+  hudTargetText.y = 48;
+  hudContainer.addChild(hudTargetText);
+  const ammoStyle = new pixi.TextStyle({
+    fontFamily: "Arial",
+    fontSize: 11,
+    fill: 7877903,
+    fontWeight: "500"
+  });
+  hudAmmoText = new pixi.Text("", ammoStyle);
+  hudAmmoText.x = 25;
+  hudAmmoText.y = 74;
+  hudContainer.addChild(hudAmmoText);
+  selectLevelBtn = new pixi.Graphics();
+  selectLevelBtn.beginFill(14251782);
+  selectLevelBtn.drawRoundedRect(325, 20, 95, 32, 6);
+  selectLevelBtn.endFill();
+  hudContainer.addChild(selectLevelBtn);
+  const btnTextStyle = new pixi.TextStyle({
+    fontFamily: "Arial",
+    fontSize: 12,
+    fontWeight: "bold",
+    fill: 16777215,
+    align: "center"
+  });
+  const selectBtnText = new pixi.Text("选择关卡", btnTextStyle);
+  selectBtnText.anchor.set(0.5);
+  selectBtnText.x = 325 + 95 / 2;
+  selectBtnText.y = 20 + 32 / 2;
+  hudContainer.addChild(selectBtnText);
+  resetLevelBtn = new pixi.Graphics();
+  resetLevelBtn.beginFill(14753096);
+  resetLevelBtn.drawRoundedRect(325, 62, 95, 32, 6);
+  resetLevelBtn.endFill();
+  hudContainer.addChild(resetLevelBtn);
+  const resetBtnText = new pixi.Text("重置实验", btnTextStyle);
+  resetBtnText.anchor.set(0.5);
+  resetBtnText.x = 325 + 95 / 2;
+  resetBtnText.y = 62 + 32 / 2;
+  hudContainer.addChild(resetBtnText);
+  app.stage.addChild(hudContainer);
+};
+const updateHUD = () => {
+  if (!hudContainer) return;
+  const level = Levels.find((l) => l.levelId === currentLevelId) || Levels[0];
+  hudTitleText.text = `关卡 ${level.levelId}：${level.title.replace("化学任务：", "").replace("任务：", "")}`;
+  hudTargetText.text = `🎯 目标产物：${level.targetLabel}`;
+  const ammoList = level.spawnPool.map((name) => {
+    const count = ammoRemaining[name] !== void 0 ? ammoRemaining[name] : 0;
+    const displayLabel = Fruits.find((f) => f.name === name)?.label || name;
+    return `${displayLabel}(${count})`;
+  }).join("  ");
+  hudAmmoText.text = `🧪 剩余原料：${ammoList}`;
+  app.stage.addChild(hudContainer);
+};
+const handleHUDClick = (x, y) => {
+  if (x >= 325 && x <= 420) {
+    if (y >= 20 && y <= 52) {
+      showLevelSelector();
+    } else if (y >= 62 && y <= 94) {
+      startLevel(currentLevelId);
+    }
+  }
+};
 const createWall = () => {
   const wallBodyDef = new b2.BodyDef();
   const wallFixtureDef = new b2.FixtureDef();
@@ -479,9 +798,9 @@ fruitBodyDef.type = b2.dynamicBody;
 fruitBodyDef.position.Set(Width / 2 / Ratio, fruitDefaultY);
 const fruitFixtureDefs = Fruits.map((fruit) => {
   const fixtureDef = new b2.FixtureDef();
-  fixtureDef.density = 0.03;
+  fixtureDef.density = 1;
   fixtureDef.friction = 0.6;
-  fixtureDef.restitution = 0;
+  fixtureDef.restitution = 0.15;
   fixtureDef.shape = new b2.CircleShape(fruit.radius / Ratio);
   fixtureDef.filter.groupIndex = 1;
   return fixtureDef;
@@ -497,6 +816,50 @@ const reactionHistory = [];
 const unlockedElements = [0, 1, 2, 3, 4, 5];
 const gasBubbles = [];
 const heatWaves = [];
+function isInHeatWave(x, y) {
+  const px = x * Ratio;
+  const py = y * Ratio;
+  return heatWaves.some((hw) => {
+    const hwX = hw.x * Ratio;
+    const hwY = hw.y * Ratio;
+    const dx = px - hwX;
+    const dy = py - hwY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    return dist <= hw.currentRadius;
+  });
+}
+function getLocalCombustionContext(x, y, scanRadius, collidingIdA, collidingIdB) {
+  const px = x * Ratio;
+  const py = y * Ratio;
+  let carbonCount = 0;
+  let oxygenCount = 0;
+  let secondCarbonId = null;
+  Object.keys(fruits).forEach((idStr) => {
+    const id = parseInt(idStr);
+    const f = fruits[id];
+    if (!f) return;
+    const type = f.body.GetUserData().type;
+    const name = Fruits[type]?.name;
+    if (name === "C" || name === "O2") {
+      const pos = f.body.GetPosition();
+      const dx = px - pos.x * Ratio;
+      const dy = py - pos.y * Ratio;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist <= scanRadius) {
+        if (name === "C") {
+          carbonCount++;
+          if (id !== collidingIdA && id !== collidingIdB) {
+            secondCarbonId = id;
+          }
+        }
+        if (name === "O2") {
+          oxygenCount++;
+        }
+      }
+    }
+  });
+  return { carbonCount, oxygenCount, secondCarbonId };
+}
 const spawnGasBubbles = (x, y, count, gasName) => {
   for (let i = 0; i < count; i++) {
     const bubbleBodyDef = new b2.BodyDef();
@@ -522,7 +885,8 @@ const spawnGasBubbles = (x, y, count, gasName) => {
     const textStyle = new pixi.TextStyle({
       fontFamily: "Arial",
       fontSize: 8,
-      fill: 16777215
+      fill: 16777215,
+      padding: 6
     });
     const text = new pixi.Text(gasName, textStyle);
     text.anchor.set(0.5);
@@ -538,7 +902,7 @@ const spawnGasBubbles = (x, y, count, gasName) => {
 const triggerHeatWave = (x, y, heatLevel) => {
   const heatGraphics = new pixi.Graphics();
   app.stage.addChild(heatGraphics);
-  const maxRadius = heatLevel * 2.2;
+  const maxRadius = heatLevel * 3.6;
   heatWaves.push({
     graphics: heatGraphics,
     x,
@@ -604,6 +968,14 @@ const decomposeElement = (id) => {
     if (name === "CO2" || name === "O2" || name === "H2") {
       spawnGasBubbles(pos.x, pos.y, 4, productEl?.label || name);
     }
+    if (name === currentLevelTarget) {
+      setTimeout(() => {
+        if (!gameOver) {
+          gameOver = true;
+          levelClearedCallback();
+        }
+      }, 500);
+    }
   });
   playSound("/sounds/merge.mp3");
 };
@@ -623,7 +995,8 @@ const createSprite = (type, x = -299, y = -299) => {
     fontSize: Math.max(12, element.radius * 0.65),
     fill: element.textColor,
     fontWeight: "bold",
-    align: "center"
+    align: "center",
+    padding: 10
   });
   const text = new pixi.Text(element.label, textStyle);
   text.anchor.set(0.5);
@@ -643,6 +1016,41 @@ const createSprite = (type, x = -299, y = -299) => {
   };
   return container;
 };
+const selectNextElementFromLevelDeck = () => {
+  const level = Levels.find((l) => l.levelId === currentLevelId) || Levels[0];
+  const available = level.spawnPool.filter((name) => ammoRemaining[name] > 0);
+  if (available.length === 0) {
+    return -1;
+  }
+  const randomName = available[Math.floor(Math.random() * available.length)];
+  return Fruits.findIndex((f) => f.name === randomName);
+};
+const startLevel = (levelId) => {
+  currentLevelId = levelId;
+  clearGame();
+  const level = Levels.find((l) => l.levelId === levelId) || Levels[0];
+  currentLevelTarget = level.target;
+  Object.keys(ammoRemaining).forEach((k) => delete ammoRemaining[k]);
+  Object.assign(ammoRemaining, JSON.parse(JSON.stringify(level.ammoLimit)));
+  const first = selectNextElementFromLevelDeck();
+  if (first !== -1) {
+    ammoRemaining[Fruits[first].name]--;
+  }
+  const second = selectNextElementFromLevelDeck();
+  if (second !== -1) {
+    ammoRemaining[Fruits[second].name]--;
+  }
+  currentNextFruit.current = first;
+  currentNextFruit.next = second;
+  if (currentFruitSprite) {
+    currentFruitSprite.x = Width / 2;
+  }
+  updateUI();
+};
+const updateUI = () => {
+  if (onStateUpdate) onStateUpdate();
+  updateHUD();
+};
 const currentNextFruit = {
   current: 0,
   next: 0
@@ -658,8 +1066,15 @@ const setCurrentNextFruit = () => {
     },
     set(value) {
       currentFruit = value;
-      if (currentFruitSprite && currentFruitSprite.updateElement) {
-        currentFruitSprite.updateElement(value);
+      if (value === -1) {
+        if (currentFruitSprite) currentFruitSprite.visible = false;
+        return;
+      }
+      if (currentFruitSprite) {
+        currentFruitSprite.visible = true;
+        if (currentFruitSprite.updateElement) {
+          currentFruitSprite.updateElement(value);
+        }
       }
     }
   });
@@ -669,14 +1084,21 @@ const setCurrentNextFruit = () => {
     },
     set(value) {
       nextFruit = value;
-      if (nextFruitSprite && nextFruitSprite.updateElement) {
-        nextFruitSprite.updateElement(value);
+      if (value === -1) {
+        if (nextFruitSprite) nextFruitSprite.visible = false;
+        return;
+      }
+      if (nextFruitSprite) {
+        if (nextFruitSprite.updateElement) {
+          nextFruitSprite.updateElement(value);
+        }
       }
     }
   });
 };
 setCurrentNextFruit();
 const createFruit = (id, x = Width / 2) => {
+  if (id === -1) return;
   playSound("/sounds/drop.mp3");
   let newX = x;
   if (x < 5) newX = 5;
@@ -690,8 +1112,12 @@ const createFruit = (id, x = Width / 2) => {
   app.stage.addChild(sprite);
   fruits[fruitId++] = { body: fruitBody, sprite, spawnTime: Date.now() };
   currentNextFruit.current = currentNextFruit.next;
-  const idx = Math.floor(Math.random() * unlockedElements.length);
-  currentNextFruit.next = unlockedElements[idx];
+  const nextIdx = selectNextElementFromLevelDeck();
+  currentNextFruit.next = nextIdx;
+  if (nextIdx !== -1) {
+    ammoRemaining[Fruits[nextIdx].name]--;
+  }
+  updateUI();
 };
 const animationFruits = [];
 function areOverlapping(idA, idB) {
@@ -706,6 +1132,13 @@ function areOverlapping(idA, idB) {
   const nameB = Fruits[typeB].name;
   const reaction = getReaction(nameA, nameB);
   if (!reaction) return false;
+  if (reaction.requireHeat) {
+    const midX = (posA.x + posB.x) / 2;
+    const midY = (posA.y + posB.y) / 2;
+    if (!isInHeatWave(midX, midY)) {
+      return false;
+    }
+  }
   const rA = Fruits[typeA].radius / Ratio;
   const rB = Fruits[typeB].radius / Ratio;
   const dx = posA.x - posB.x;
@@ -727,10 +1160,35 @@ const doWithContactedFruits = () => {
     const topData = top.body.GetUserData();
     const nameA = Fruits[data.type].name;
     const nameB = Fruits[topData.type].name;
-    const reaction = getReaction(nameA, nameB);
+    let reaction = getReaction(nameA, nameB);
     if (!reaction) return;
-    const productType = Fruits.findIndex((f) => f.name === reaction.products[0]);
+    let productType = Fruits.findIndex((f) => f.name === reaction.products[0]);
     if (productType === -1) return;
+    const pos = bottom.body.GetPosition();
+    const isCombustionC = nameA === "C" && nameB === "O2" || nameA === "O2" && nameB === "C";
+    if (isCombustionC) {
+      const { carbonCount, oxygenCount, secondCarbonId } = getLocalCombustionContext(pos.x, pos.y, 120, minId, maxId);
+      if (oxygenCount === 1 && carbonCount >= 2 && secondCarbonId !== null) {
+        const coType = Fruits.findIndex((f) => f.name === "CO");
+        if (coType !== -1) {
+          productType = coType;
+          reaction = {
+            equation: "2C + O₂ → 2CO",
+            products: ["CO", "CO"],
+            type: "化合反应 / 氧化还原反应 (不充分燃烧)",
+            heat: 40
+          };
+          const secondC = fruits[secondCarbonId];
+          if (secondC) {
+            delete fruits[secondCarbonId];
+            world.DestroyBody(secondC.body);
+            app.stage.removeChild(secondC.sprite);
+            mergingFruitSet.delete(secondCarbonId);
+            pendingMerges.delete(secondCarbonId);
+          }
+        }
+      }
+    }
     bottom.body.DestroyFixture(bottom.body.GetFixtureList());
     bottom.body.CreateFixture(fruitFixtureDefs[productType]);
     bottom.body.SetUserData({ ...data, type: productType });
@@ -744,12 +1202,49 @@ const doWithContactedFruits = () => {
       bottom.sprite.updateElement(productType);
     }
     playSound("/sounds/merge.mp3");
+    if (reaction.products.length > 1) {
+      const type2Name = reaction.products[1];
+      const type2 = Fruits.findIndex((f) => f.name === type2Name);
+      if (type2 !== -1) {
+        const newBodyDef = new b2.BodyDef();
+        newBodyDef.type = b2.dynamicBody;
+        newBodyDef.position.Set(pos.x + 0.15, pos.y - 0.15);
+        const newBody = world.CreateBody(newBodyDef);
+        newBody.CreateFixture(fruitFixtureDefs[type2]);
+        const newId = fruitId++;
+        newBody.SetUserData({ type: type2, id: newId });
+        const sprite2 = createSprite(type2);
+        app.stage.addChild(sprite2);
+        fruits[newId] = { body: newBody, sprite: sprite2, spawnTime: Date.now() };
+        newBody.ApplyLinearImpulse({ x: 0.1, y: -0.1 }, newBody.GetWorldCenter());
+        bottom.body.ApplyLinearImpulse({ x: -0.1, y: 0.1 }, bottom.body.GetWorldCenter());
+        const targetScale2 = 1;
+        const startScale2 = 0.5;
+        sprite2.scale.set(startScale2);
+        animationFruits.push({
+          sprite: sprite2,
+          targetScale: targetScale2,
+          currentScale: startScale2,
+          progress: 0
+        });
+        if (!unlockedElements.includes(type2)) {
+          unlockedElements.push(type2);
+        }
+      }
+    }
+    if (reaction.products.includes(currentLevelTarget)) {
+      setTimeout(() => {
+        if (!gameOver) {
+          gameOver = true;
+          levelClearedCallback();
+        }
+      }, 500);
+    }
     reactionHistory.push(reaction.equation);
     if (!unlockedElements.includes(productType)) {
       unlockedElements.push(productType);
       console.log(`[Chemistry] Unlocked next random pool element: ${newFruit.label}`);
     }
-    const pos = bottom.body.GetPosition();
     if (reaction.gasCount && reaction.gasType) {
       const gasEl = Fruits.find((f) => f.name === reaction.gasType);
       spawnGasBubbles(pos.x, pos.y, reaction.gasCount, gasEl?.label || reaction.gasType);
@@ -785,6 +1280,8 @@ function checkOverlapAndEnqueueMerge() {
     }
   }
 }
+let lastTime = Date.now();
+let accumulator = 0;
 const loop = () => {
   const now = Date.now();
   pendingMerges.forEach((val, minId) => {
@@ -801,9 +1298,13 @@ const loop = () => {
       mergingFruitSet.delete(val.maxId);
     }
   });
-  const physicsSubSteps = typeof wx !== "undefined" ? 2 : 3;
-  for (let step = 0; step < physicsSubSteps; step += 1) {
+  let delta = (now - lastTime) / 1e3;
+  if (delta > 0.1) delta = 0.1;
+  lastTime = now;
+  accumulator += delta;
+  while (accumulator >= TimeStep) {
     world.Step(TimeStep, VelocityIterations, PositionIterations);
+    accumulator -= TimeStep;
   }
   checkOverlapAndEnqueueMerge();
   doWithContactedFruits();
@@ -822,7 +1323,7 @@ const loop = () => {
   }
   for (let i = heatWaves.length - 1; i >= 0; i--) {
     const hw = heatWaves[i];
-    hw.progress += 0.04;
+    hw.progress += 0.012;
     if (hw.progress >= 1) {
       app.stage.removeChild(hw.graphics);
       heatWaves.splice(i, 1);
@@ -883,12 +1384,26 @@ const loop = () => {
   } catch (e) {
     dangerLine = null;
   }
+  const hasAwakeFruits = Object.keys(fruits).some((id) => {
+    const f = fruits[id];
+    return f && f.body.IsAwake() && f.body.GetType() === b2.dynamicBody;
+  });
+  if (!gameOver && currentNextFruit.current === -1 && animationFruits.length === 0 && pendingMerges.size === 0 && contactedFruits.size === 0 && !hasAwakeFruits) {
+    const hasTarget = Object.keys(fruits).some((id) => {
+      const f = fruits[id];
+      return f && Fruits[f.body.GetUserData().type].name === currentLevelTarget;
+    });
+    if (!hasTarget) {
+      gameOver = true;
+      levelFailedCallback("原料小球用尽，未能成功制备/提纯目标！");
+    }
+  }
   if (typeof wx !== "undefined") {
     app.render();
   }
   requestAnimationFrame(loop);
 };
-const rootElement = document.getElementById("root");
+document.getElementById("root");
 let lastClickTime = 0;
 const tooFrequent = () => {
   const now = (/* @__PURE__ */ new Date()).getTime();
@@ -899,47 +1414,94 @@ const tooFrequent = () => {
 const init = () => {
   console.log("游戏初始化开始");
   const canvas2 = document.getElementsByTagName("canvas")[0];
-  const isWx2 = typeof wx !== "undefined";
   const getScaleAndLeft = () => {
-    if (isWx2) {
+    if (isWx$1) {
       return {
         left: offsetX,
+        top: offsetY,
         scale: stageScale
       };
     }
-    const left = parseFloat(getComputedStyle(rootElement).marginLeft) || 0;
-    const transformStr = rootElement.childNodes[0]?.style?.transform || "";
-    const scaleMatch = transformStr.match(/scale\(([^)]+)\)/);
-    const scale = scaleMatch ? parseFloat(scaleMatch[1]) : 1;
-    return { left, scale };
+    const rect = canvas2.getBoundingClientRect();
+    return {
+      left: rect.left,
+      top: rect.top,
+      scale: rect.width / Width
+    };
   };
-  canvas2.addEventListener("touchmove", (event) => {
-    const { changedTouches } = event;
-    if (changedTouches.length !== 1) return;
-    const { left, scale } = getScaleAndLeft();
-    const { clientX } = changedTouches[0];
-    const newX = (clientX - left) / scale;
-    currentFruitSprite.x = newX;
-  });
-  canvas2.addEventListener("touchend", (event) => {
-    if (tooFrequent()) return;
-    const { changedTouches } = event;
-    if (changedTouches.length !== 1) return;
-    const { left, scale } = getScaleAndLeft();
-    const { clientX } = changedTouches[0];
-    const newX = (clientX - left) / scale;
-    currentFruitSprite.x = Width / 2;
-    createFruit(currentNextFruit.current, newX);
-  });
+  if (isWx$1) {
+    wx.onTouchMove((event) => {
+      if (currentNextFruit.current === -1) return;
+      const { changedTouches } = event;
+      if (changedTouches.length !== 1) return;
+      const { left, top, scale } = getScaleAndLeft();
+      const { clientX, clientY } = changedTouches[0];
+      const newY = (clientY - top) / scale;
+      if (newY < 120) return;
+      const newX = (clientX - left) / scale;
+      currentFruitSprite.x = newX;
+    });
+    wx.onTouchEnd((event) => {
+      if (currentNextFruit.current === -1) return;
+      if (tooFrequent()) return;
+      const { changedTouches } = event;
+      if (changedTouches.length !== 1) return;
+      const { left, top, scale } = getScaleAndLeft();
+      const { clientX, clientY } = changedTouches[0];
+      const newX = (clientX - left) / scale;
+      const newY = (clientY - top) / scale;
+      if (newY < 120) {
+        handleHUDClick(newX, newY);
+        return;
+      }
+      currentFruitSprite.x = Width / 2;
+      createFruit(currentNextFruit.current, newX);
+    });
+  } else {
+    canvas2.addEventListener("touchmove", (event) => {
+      if (currentNextFruit.current === -1) return;
+      const { changedTouches } = event;
+      if (changedTouches.length !== 1) return;
+      const { left, top, scale } = getScaleAndLeft();
+      const { clientX, clientY } = changedTouches[0];
+      const newY = (clientY - top) / scale;
+      if (newY < 120) return;
+      const newX = (clientX - left) / scale;
+      currentFruitSprite.x = newX;
+    });
+    canvas2.addEventListener("touchend", (event) => {
+      if (currentNextFruit.current === -1) return;
+      if (tooFrequent()) return;
+      const { changedTouches } = event;
+      if (changedTouches.length !== 1) return;
+      const { left, top, scale } = getScaleAndLeft();
+      const { clientX, clientY } = changedTouches[0];
+      const newX = (clientX - left) / scale;
+      const newY = (clientY - top) / scale;
+      if (newY < 120) {
+        handleHUDClick(newX, newY);
+        return;
+      }
+      currentFruitSprite.x = Width / 2;
+      createFruit(currentNextFruit.current, newX);
+    });
+  }
   canvas2.addEventListener("mousemove", (event) => {
+    if (currentNextFruit.current === -1) return;
     if ("ontouchend" in window) return;
-    const { offsetX: offsetX2 } = event;
+    const { offsetX: offsetX2, offsetY: offsetY2 } = event;
+    if (offsetY2 < 120) return;
     currentFruitSprite.x = offsetX2;
   });
   canvas2.addEventListener("click", (event) => {
+    if (currentNextFruit.current === -1) return;
     if ("ontouchend" in window) return;
     if (tooFrequent()) return;
-    const { offsetX: offsetX2 } = event;
+    const { offsetX: offsetX2, offsetY: offsetY2 } = event;
+    if (offsetY2 < 120) {
+      handleHUDClick(offsetX2, offsetY2);
+      return;
+    }
     currentFruitSprite.x = offsetX2;
     createFruit(currentNextFruit.current, offsetX2);
   });
@@ -950,6 +1512,8 @@ const init = () => {
   currentFruitSprite.alpha = 1;
   nextFruitSprite.visible = false;
   app.stage.addChild(currentFruitSprite);
+  createHUD();
+  updateHUD();
   console.log(`app.stage子元素数量: ${app.stage.children.length}`);
   console.log(`app.stage尺寸: width=${app.stage.width}, height=${app.stage.height}`);
   const worldManifold = new b2.WorldManifold();
@@ -959,7 +1523,28 @@ const init = () => {
     const bodyB = contact.GetFixtureB().GetBody();
     const a = bodyA.GetUserData();
     const b = bodyB.GetUserData();
-    if (a.type !== b.type || a.type >= 10) return;
+    if (!a || !b || a.type === void 0 || b.type === void 0 || a.type < 0 || b.type < 0) return;
+    const nameA = Fruits[a.type].name;
+    const nameB = Fruits[b.type].name;
+    const reaction = getReaction(nameA, nameB);
+    if (!reaction) return;
+    if (reaction.requireHeat) {
+      contact.GetWorldManifold(worldManifold);
+      const points = worldManifold.points;
+      if (points && points[0]) {
+        if (!isInHeatWave(points[0].x, points[0].y)) {
+          return;
+        }
+      } else {
+        const posA = bodyA.GetPosition();
+        const posB = bodyB.GetPosition();
+        const midX = (posA.x + posB.x) / 2;
+        const midY = (posA.y + posB.y) / 2;
+        if (!isInHeatWave(midX, midY)) {
+          return;
+        }
+      }
+    }
     const minId = Math.min(a.id, b.id);
     const maxId = Math.max(a.id, b.id);
     contact.GetWorldManifold(worldManifold);
@@ -986,60 +1571,6 @@ const init = () => {
     contact.SetEnabled(false);
   };
   loop();
-};
-const saveGame = () => {
-  const gameState = {
-    fruits: Object.keys(fruits).map((id) => {
-      const fruit = fruits[id];
-      const position = fruit.body.GetPosition();
-      return {
-        id: parseInt(id),
-        type: fruit.body.GetUserData().type,
-        x: position.x,
-        y: position.y,
-        angle: fruit.body.GetAngle()
-      };
-    }),
-    fruitId,
-    currentFruit: currentNextFruit.current,
-    nextFruit: currentNextFruit.next
-  };
-  localStorage.setItem("watermelonGame", JSON.stringify(gameState));
-};
-const loadGame = () => {
-  const savedData = localStorage.getItem("watermelonGame");
-  if (!savedData) {
-    return;
-  }
-  try {
-    const gameState = JSON.parse(savedData);
-    clearGame();
-    gameState.fruits.forEach((savedFruit) => {
-      const fruit = Fruits[savedFruit.type];
-      const fruitBody = world.CreateBody(fruitBodyDef);
-      fruitBody.SetSleepingAllowed(true);
-      fruitBody.SetPositionXY(savedFruit.x, savedFruit.y);
-      fruitBody.SetAngle(savedFruit.angle);
-      fruitBody.CreateFixture(fruitFixtureDefs[savedFruit.type]);
-      fruitBody.SetUserData({ type: savedFruit.type, id: savedFruit.id });
-      const sprite = createSprite(savedFruit.type);
-      sprite.x = savedFruit.x * Ratio;
-      sprite.y = savedFruit.y * Ratio;
-      sprite.rotation = savedFruit.angle;
-      app.stage.addChild(sprite);
-      fruits[savedFruit.id] = {
-        body: fruitBody,
-        sprite,
-        spawnTime: Date.now() - 1e4
-        // 设置为10秒前生成
-      };
-    });
-    fruitId = gameState.fruitId;
-    currentNextFruit.current = gameState.currentFruit;
-    currentNextFruit.next = gameState.nextFruit;
-  } catch (error) {
-    console.error("加载游戏失败:", error);
-  }
 };
 const clearGame = () => {
   Object.keys(fruits).forEach((id) => {
@@ -1143,6 +1674,8 @@ function getReactionSummaryText() {
         decomposition.push(eq);
       } else if (left.includes("Zn") && left.includes("HCl")) {
         displacement.push(eq);
+      } else if (left.includes("Fe") && left.includes("HCl")) {
+        displacement.push(eq);
       } else if (left.includes("HCl") && left.includes("NaOH")) {
         doubleDisplacement.push(eq);
       } else if (left.includes("H₂") && left.includes("O₂")) {
@@ -1192,28 +1725,110 @@ function getReactionSummaryText() {
 }
 function onLoadComplete() {
   console.log("化学元素合并大消除准备就绪");
+  setOnStateUpdate(() => {
+    if (isWx) return;
+    const currentLevel = Levels.find((l) => l.levelId === currentLevelId) || Levels[0];
+    const titleEl = document.getElementById("levelTitle");
+    const descEl = document.getElementById("levelDesc");
+    const targetEl = document.getElementById("levelTarget");
+    const selectEl = document.getElementById("levelSelect");
+    if (titleEl) titleEl.textContent = currentLevel.title;
+    if (descEl) descEl.textContent = currentLevel.description;
+    if (targetEl) targetEl.textContent = currentLevel.targetLabel;
+    if (selectEl && parseInt(selectEl.value) !== currentLevelId) {
+      selectEl.value = currentLevelId.toString();
+    }
+    const ammoListEl = document.getElementById("ammoList");
+    if (ammoListEl) {
+      ammoListEl.innerHTML = "";
+      currentLevel.spawnPool.forEach((name) => {
+        const count = ammoRemaining[name] !== void 0 ? ammoRemaining[name] : 0;
+        const displayLabel = Fruits.find((f) => f.name === name)?.label || name;
+        const item = document.createElement("div");
+        item.className = "ammo-item";
+        item.innerHTML = `
+          <span>${displayLabel}</span>
+          <span class="ammo-badge" style="background: ${count > 0 ? "#cbd5e1" : "#fca5a5"}; color: ${count > 0 ? "#334155" : "#7f1d1d"}">${count}</span>
+        `;
+        ammoListEl.appendChild(item);
+      });
+    }
+  });
+  setLevelCallbacks(
+    // 成功
+    () => {
+      const summary = getReactionSummaryText();
+      if (isWx) {
+        wx.showModal({
+          title: "实验成功！🎉",
+          content: "成功制备出目标物质！\n\n" + summary,
+          confirmText: "下一关",
+          showCancel: false,
+          success() {
+            const nextLevel = currentLevelId % Levels.length + 1;
+            startLevel(nextLevel);
+          }
+        });
+      } else {
+        const successEl = document.getElementById("successOverlay");
+        const successTextEl = document.getElementById("successText");
+        if (successTextEl) {
+          successTextEl.innerText = `成功提取/制备出目标物质！
+
+${summary}`;
+        }
+        if (successEl) successEl.style.display = "flex";
+      }
+    },
+    // 失败
+    (reason) => {
+      const summary = getReactionSummaryText();
+      if (isWx) {
+        wx.showModal({
+          title: "实验失败 ⚠️",
+          content: reason + "\n\n" + summary,
+          confirmText: "重新实验",
+          showCancel: false,
+          success() {
+            startLevel(currentLevelId);
+          }
+        });
+      } else {
+        const failEl = document.getElementById("failOverlay");
+        const reasonEl = document.getElementById("failReason");
+        const summaryEl = document.getElementById("failSummary");
+        if (reasonEl) reasonEl.textContent = reason;
+        if (summaryEl) summaryEl.textContent = summary;
+        if (failEl) failEl.style.display = "flex";
+      }
+    }
+  );
   setGameOverCallback(() => {
     const summary = getReactionSummaryText();
     if (isWx) {
       wx.showModal({
-        title: "游戏结束 (容器溢出)",
+        title: "实验失败 ⚠️ (原料溢出)",
         content: summary,
-        confirmText: "重新开始",
+        confirmText: "重新实验",
         showCancel: false,
         success() {
-          clearGame();
+          startLevel(currentLevelId);
         }
       });
     } else {
       const el = document.getElementById("failOverlay");
+      const reasonEl = document.getElementById("failReason");
       const summaryEl = document.getElementById("failSummary");
-      if (summaryEl) {
-        summaryEl.textContent = summary;
-      }
+      if (reasonEl) reasonEl.textContent = "容器溢出导致实验失败！";
+      if (summaryEl) summaryEl.textContent = summary;
       if (el) el.style.display = "flex";
     }
   });
   init();
+  startLevel(1);
+  if (isWx) {
+    confirmLevelSelection(1);
+  }
 }
 if (isWx) {
   console.log("开始加载分包 sub_resources...");
@@ -1256,9 +1871,21 @@ if (!isWx && canvas && root) {
   window.onresize = resetSize;
 }
 if (!isWx) {
-  document.getElementById("saveBtn")?.addEventListener("click", saveGame);
-  document.getElementById("loadBtn")?.addEventListener("click", loadGame);
-  document.getElementById("clearBtn")?.addEventListener("click", clearGame);
+  document.getElementById("clearBtn")?.addEventListener("click", () => {
+    startLevel(currentLevelId);
+  });
+  const levelSelect = document.getElementById("levelSelect");
+  levelSelect?.addEventListener("change", () => {
+    if (levelSelect) {
+      startLevel(parseInt(levelSelect.value));
+    }
+  });
+  document.getElementById("nextLevelBtn")?.addEventListener("click", () => {
+    const successOverlay = document.getElementById("successOverlay");
+    if (successOverlay) successOverlay.style.display = "none";
+    const nextLevel = currentLevelId % Levels.length + 1;
+    startLevel(nextLevel);
+  });
   document.getElementById("failConfirmBtn")?.addEventListener("click", () => {
     clearGame();
     const el = document.getElementById("failOverlay");

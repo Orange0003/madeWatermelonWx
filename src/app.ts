@@ -3,6 +3,21 @@ import pixi from './pixi';
 import { Height, Width } from './config';
 
 const isWx = typeof wx !== 'undefined';
+
+if (isWx && (window as any).canvas) {
+  const c = (window as any).canvas;
+  if (typeof c.addEventListener !== 'function') {
+    c.addEventListener = function (type: string, listener: any, options: any) {
+      console.log(`[wx-canvas-patch] addEventListener stubbed: ${type}`);
+    };
+  }
+  if (typeof c.removeEventListener !== 'function') {
+    c.removeEventListener = function (type: string, listener: any, options: any) {
+      console.log(`[wx-canvas-patch] removeEventListener stubbed: ${type}`);
+    };
+  }
+}
+
 const wxCanvas = isWx ? (window as any).canvas : undefined;
 const wxRenderWidth = isWx && wxCanvas?.width ? wxCanvas.width : Width;
 const wxRenderHeight = isWx && wxCanvas?.height ? wxCanvas.height : Height;

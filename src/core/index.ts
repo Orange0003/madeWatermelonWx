@@ -1,11 +1,12 @@
 import { Sprite as SpriteType } from '@pixi/sprite';
 import pixi from '../pixi';
 import b2 from '../box2d';
-import app, { stageScale, offsetX } from '../app';
+import app, { stageScale, offsetX, offsetY } from '../app';
 import {
   Ratio, Fruits, PositionIterations, VelocityIterations, TimeStep, Height, Width, Gravity,
-  getReaction, ChemicalReaction
+  getReaction, ChemicalReaction, formatSubscripts
 } from '../config';
+import { Levels } from '../config/levels';
 import { b2Body } from '../b2/dynamics/b2_body';
 import { playSound } from '../sound';
 
@@ -23,6 +24,7 @@ if (pixi && (pixi as any).resources && (pixi as any).resources.CanvasResource) {
   };
 }
 
+const isWx = typeof wx !== 'undefined';
 const Graphics = (pixi as any).Graphics;
 const world = new b2.World({ x: 0, y: Gravity });
 
@@ -47,7 +49,190 @@ let gameOver = false;
 let gameOverCallback: () => void = () => { };
 export const setGameOverCallback = (cb: () => void) => { gameOverCallback = cb; };
 
+// 关卡制回调
+let levelClearedCallback: () => void = () => { };
+let levelFailedCallback: (reason: string) => void = () => { };
+export const setLevelCallbacks = (cleared: () => void, failed: (reason: string) => void) => {
+  levelClearedCallback = cleared;
+  levelFailedCallback = failed;
+};
+
+// UI 更新回调
+export let onStateUpdate: () => void = () => { };
+export const setOnStateUpdate = (cb: () => void) => { onStateUpdate = cb; };
+
 let dangerLine: any;
+
+// 关卡状态
+export let currentLevelId = 1;
+export const ammoRemaining: Record<string, number> = {};
+export let currentLevelTarget = 'Au';
+
+// HUD PixiJS UI Elements
+let hudContainer: any;
+let hudBg: any;
+let hudTitleText: any;
+let hudTargetText: any;
+let hudAmmoText: any;
+let selectLevelBtn: any;
+let resetLevelBtn: any;
+
+export const showLevelSelector = () => {
+  if (isWx) {
+    wx.showActionSheet({
+      itemList: Levels.map(l => `关卡 ${l.levelId}：${l.title.replace('化学任务：', '').replace('任务：', '')}`),
+      success: (res: any) => {
+        const selectedId = res.tapIndex + 1;
+        confirmLevelSelection(selectedId);
+      }
+    });
+  } else {
+    const levelList = Levels.map(l => `${l.levelId}. ${l.title}`).join('\n');
+    const res = prompt(`请输入关卡编号 (1-${Levels.length})：\n\n${levelList}`, currentLevelId.toString());
+    if (res) {
+      const selectedId = parseInt(res);
+      if (selectedId >= 1 && selectedId <= Levels.length) {
+        startLevel(selectedId);
+      }
+    }
+  }
+};
+
+export const confirmLevelSelection = (levelId: number) => {
+  const level = Levels.find(l => l.levelId === levelId) || Levels[0];
+  if (isWx) {
+    wx.showModal({
+      title: level.title,
+      content: `${level.description}\n\n🎯 目标产物: ${level.targetLabel}\n🧪 初始配给: ${Object.entries(level.ammoLimit).map(([k, v]) => `${Fruits.find(f => f.name === k)?.label || k}(${v})`).join(', ')}`,
+      confirmText: '开始实验',
+      cancelText: '重新选择',
+      success: (res: any) => {
+        if (res.confirm) {
+          startLevel(levelId);
+        } else if (res.cancel) {
+          showLevelSelector();
+        }
+      }
+    });
+  } else {
+    startLevel(levelId);
+  }
+};
+
+const createHUD = () => {
+  if (hudContainer) {
+    app.stage.removeChild(hudContainer);
+  }
+  
+  hudContainer = new (pixi as any).Container();
+  
+  // Background
+  hudBg = new (pixi as any).Graphics();
+  hudBg.beginFill(0xfef3c7, 0.95);
+  hudBg.lineStyle(1.5, 0xd97706, 0.4);
+  hudBg.drawRoundedRect(10, 10, Width - 20, 100, 12);
+  hudBg.endFill();
+  hudContainer.addChild(hudBg);
+  
+  // Title Text
+  const titleStyle = new (pixi as any).TextStyle({
+    fontFamily: 'Arial',
+    fontSize: 16,
+    fontWeight: 'bold',
+    fill: 0x78350f,
+  });
+  hudTitleText = new (pixi as any).Text('载入中...', titleStyle);
+  hudTitleText.x = 25;
+  hudTitleText.y = 20;
+  hudContainer.addChild(hudTitleText);
+  
+  // Target Text
+  const targetStyle = new (pixi as any).TextStyle({
+    fontFamily: 'Arial',
+    fontSize: 12,
+    fill: 0x92400e,
+  });
+  hudTargetText = new (pixi as any).Text('', targetStyle);
+  hudTargetText.x = 25;
+  hudTargetText.y = 48;
+  hudContainer.addChild(hudTargetText);
+  
+  // Ammo Text
+  const ammoStyle = new (pixi as any).TextStyle({
+    fontFamily: 'Arial',
+    fontSize: 11,
+    fill: 0x78350f,
+    fontWeight: '500',
+  });
+  hudAmmoText = new (pixi as any).Text('', ammoStyle);
+  hudAmmoText.x = 25;
+  hudAmmoText.y = 74;
+  hudContainer.addChild(hudAmmoText);
+  
+  // Select Level Button
+  selectLevelBtn = new (pixi as any).Graphics();
+  selectLevelBtn.beginFill(0xd97706);
+  selectLevelBtn.drawRoundedRect(325, 20, 95, 32, 6);
+  selectLevelBtn.endFill();
+  hudContainer.addChild(selectLevelBtn);
+  
+  const btnTextStyle = new (pixi as any).TextStyle({
+    fontFamily: 'Arial',
+    fontSize: 12,
+    fontWeight: 'bold',
+    fill: 0xffffff,
+    align: 'center'
+  });
+  const selectBtnText = new (pixi as any).Text('选择关卡', btnTextStyle);
+  selectBtnText.anchor.set(0.5);
+  selectBtnText.x = 325 + 95 / 2;
+  selectBtnText.y = 20 + 32 / 2;
+  hudContainer.addChild(selectBtnText);
+  
+  // Reset Button
+  resetLevelBtn = new (pixi as any).Graphics();
+  resetLevelBtn.beginFill(0xe11d48);
+  resetLevelBtn.drawRoundedRect(325, 62, 95, 32, 6);
+  resetLevelBtn.endFill();
+  hudContainer.addChild(resetLevelBtn);
+  
+  const resetBtnText = new (pixi as any).Text('重置实验', btnTextStyle);
+  resetBtnText.anchor.set(0.5);
+  resetBtnText.x = 325 + 95 / 2;
+  resetBtnText.y = 62 + 32 / 2;
+  hudContainer.addChild(resetBtnText);
+  
+  app.stage.addChild(hudContainer);
+};
+
+const updateHUD = () => {
+  if (!hudContainer) return;
+  const level = Levels.find(l => l.levelId === currentLevelId) || Levels[0];
+  
+  hudTitleText.text = `关卡 ${level.levelId}：${level.title.replace('化学任务：', '').replace('任务：', '')}`;
+  hudTargetText.text = `🎯 目标产物：${level.targetLabel}`;
+  
+  const ammoList = level.spawnPool.map(name => {
+    const count = ammoRemaining[name] !== undefined ? ammoRemaining[name] : 0;
+    const displayLabel = Fruits.find(f => f.name === name)?.label || name;
+    return `${displayLabel}(${count})`;
+  }).join('  ');
+  
+  hudAmmoText.text = `🧪 剩余原料：${ammoList}`;
+  
+  // Keep HUD on top
+  app.stage.addChild(hudContainer);
+};
+
+const handleHUDClick = (x: number, y: number) => {
+  if (x >= 325 && x <= 420) {
+    if (y >= 20 && y <= 52) {
+      showLevelSelector();
+    } else if (y >= 62 && y <= 94) {
+      startLevel(currentLevelId);
+    }
+  }
+};
 
 const createWall = () => {
   const wallBodyDef = new b2.BodyDef();
@@ -74,9 +259,9 @@ fruitBodyDef.type = b2.dynamicBody;
 fruitBodyDef.position.Set(Width / 2 / Ratio, fruitDefaultY);
 const fruitFixtureDefs = Fruits.map((fruit) => {
   const fixtureDef = new b2.FixtureDef();
-  fixtureDef.density = 0.03; // 很轻，轻轻落下
+  fixtureDef.density = 1.0; // 调大密度，增加重量感
   fixtureDef.friction = 0.6; // 摩擦大一点，有点粘
-  fixtureDef.restitution = 0; // 无弹力
+  fixtureDef.restitution = 0.15; // 增加轻微弹力
   fixtureDef.shape = new b2.CircleShape(fruit.radius / Ratio);
   fixtureDef.filter.groupIndex = 1;
   return fixtureDef;
@@ -115,6 +300,76 @@ interface HeatWave {
 }
 const heatWaves: HeatWave[] = [];
 
+function isInHeatWave(x: number, y: number): boolean {
+  const px = x * Ratio;
+  const py = y * Ratio;
+  return heatWaves.some(hw => {
+    const hwX = hw.x * Ratio;
+    const hwY = hw.y * Ratio;
+    const dx = px - hwX;
+    const dy = py - hwY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    return dist <= hw.currentRadius;
+  });
+}
+
+function countNearbyOxygen(x: number, y: number, scanRadius: number = 120): number {
+  const px = x * Ratio;
+  const py = y * Ratio;
+  let count = 0;
+  Object.keys(fruits).forEach(id => {
+    const f = fruits[id];
+    if (!f) return;
+    const type = f.body.GetUserData().type;
+    const name = Fruits[type]?.name;
+    if (name === 'O2') {
+      const pos = f.body.GetPosition();
+      const dx = px - pos.x * Ratio;
+      const dy = py - pos.y * Ratio;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist <= scanRadius) {
+        count++;
+      }
+    }
+  });
+  return count;
+}
+
+function getLocalCombustionContext(x: number, y: number, scanRadius: number, collidingIdA: number, collidingIdB: number) {
+  const px = x * Ratio;
+  const py = y * Ratio;
+  let carbonCount = 0;
+  let oxygenCount = 0;
+  let secondCarbonId: number | null = null;
+  
+  Object.keys(fruits).forEach(idStr => {
+    const id = parseInt(idStr);
+    const f = fruits[id];
+    if (!f) return;
+    const type = f.body.GetUserData().type;
+    const name = Fruits[type]?.name;
+    if (name === 'C' || name === 'O2') {
+      const pos = f.body.GetPosition();
+      const dx = px - pos.x * Ratio;
+      const dy = py - pos.y * Ratio;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist <= scanRadius) {
+        if (name === 'C') {
+          carbonCount++;
+          if (id !== collidingIdA && id !== collidingIdB) {
+            secondCarbonId = id;
+          }
+        }
+        if (name === 'O2') {
+          oxygenCount++;
+        }
+      }
+    }
+  });
+  
+  return { carbonCount, oxygenCount, secondCarbonId };
+}
+
 const spawnGasBubbles = (x: number, y: number, count: number, gasName: string) => {
   for (let i = 0; i < count; i++) {
     const bubbleBodyDef = new b2.BodyDef();
@@ -144,6 +399,7 @@ const spawnGasBubbles = (x: number, y: number, count: number, gasName: string) =
       fontFamily: 'Arial',
       fontSize: 8,
       fill: 0xffffff,
+      padding: 6,
     });
     const text = new (pixi as any).Text(gasName, textStyle);
     text.anchor.set(0.5);
@@ -163,7 +419,7 @@ const triggerHeatWave = (x: number, y: number, heatLevel: number) => {
   const heatGraphics = new (pixi as any).Graphics();
   app.stage.addChild(heatGraphics);
   
-  const maxRadius = heatLevel * 2.2;
+  const maxRadius = heatLevel * 3.6;
   heatWaves.push({
     graphics: heatGraphics,
     x, y,
@@ -244,6 +500,16 @@ const decomposeElement = (id: number) => {
     if (name === 'CO2' || name === 'O2' || name === 'H2') {
       spawnGasBubbles(pos.x, pos.y, 4, productEl?.label || name);
     }
+    
+    // 检查是否受热分解出了目标元素
+    if (name === currentLevelTarget) {
+      setTimeout(() => {
+        if (!gameOver) {
+          gameOver = true;
+          levelClearedCallback();
+        }
+      }, 500);
+    }
   });
   
   playSound('/sounds/merge.mp3');
@@ -268,6 +534,7 @@ const createSprite = (type: number, x = -299, y = -299) => {
     fill: element.textColor,
     fontWeight: 'bold',
     align: 'center',
+    padding: 10,
   });
   const text = new (pixi as any).Text(element.label, textStyle);
   text.anchor.set(0.5);
@@ -291,6 +558,52 @@ const createSprite = (type: number, x = -299, y = -299) => {
   return container;
 };
 
+const selectNextElementFromLevelDeck = (): number => {
+  const level = Levels.find(l => l.levelId === currentLevelId) || Levels[0];
+  const available = level.spawnPool.filter(name => ammoRemaining[name] > 0);
+  if (available.length === 0) {
+    return -1;
+  }
+  const randomName = available[Math.floor(Math.random() * available.length)];
+  return Fruits.findIndex(f => f.name === randomName);
+};
+
+export const startLevel = (levelId: number) => {
+  currentLevelId = levelId;
+  clearGame(); // 重置游戏
+  
+  const level = Levels.find(l => l.levelId === levelId) || Levels[0];
+  currentLevelTarget = level.target;
+  
+  // 复制弹药限制
+  Object.keys(ammoRemaining).forEach(k => delete ammoRemaining[k]);
+  Object.assign(ammoRemaining, JSON.parse(JSON.stringify(level.ammoLimit)));
+  
+  // 选出初始的 current 和 next
+  const first = selectNextElementFromLevelDeck();
+  if (first !== -1) {
+    ammoRemaining[Fruits[first].name]--;
+  }
+  const second = selectNextElementFromLevelDeck();
+  if (second !== -1) {
+    ammoRemaining[Fruits[second].name]--;
+  }
+  
+  currentNextFruit.current = first;
+  currentNextFruit.next = second;
+  
+  if (currentFruitSprite) {
+    currentFruitSprite.x = Width / 2;
+  }
+  
+  updateUI();
+};
+
+const updateUI = () => {
+  if (onStateUpdate) onStateUpdate();
+  updateHUD();
+};
+
 const currentNextFruit = {
   current: 0,
   next: 0,
@@ -306,8 +619,15 @@ const setCurrentNextFruit = () => {
     },
     set(value) {
       currentFruit = value;
-      if (currentFruitSprite && currentFruitSprite.updateElement) {
-        currentFruitSprite.updateElement(value);
+      if (value === -1) {
+        if (currentFruitSprite) currentFruitSprite.visible = false;
+        return;
+      }
+      if (currentFruitSprite) {
+        currentFruitSprite.visible = true;
+        if (currentFruitSprite.updateElement) {
+          currentFruitSprite.updateElement(value);
+        }
       }
     },
   });
@@ -317,14 +637,22 @@ const setCurrentNextFruit = () => {
     },
     set(value) {
       nextFruit = value;
-      if (nextFruitSprite && nextFruitSprite.updateElement) {
-        nextFruitSprite.updateElement(value);
+      if (value === -1) {
+        if (nextFruitSprite) nextFruitSprite.visible = false;
+        return;
+      }
+      if (nextFruitSprite) {
+        if (nextFruitSprite.updateElement) {
+          nextFruitSprite.updateElement(value);
+        }
       }
     },
   });
 };
 setCurrentNextFruit();
 const createFruit = (id: number, x = Width / 2) => {
+  if (id === -1) return; // 没有弹药，不发射
+  
   playSound('/sounds/drop.mp3');
   let newX = x;
   if (x < 5) newX = 5;
@@ -338,11 +666,18 @@ const createFruit = (id: number, x = Width / 2) => {
   const sprite = createSprite(id);
   app.stage.addChild(sprite);
   fruits[fruitId++] = { body: fruitBody, sprite, spawnTime: Date.now() };
+  
+  // current 继承自 next
   currentNextFruit.current = currentNextFruit.next;
   
-  // 从已解锁的初始/化学元素池中随机选择下一个
-  const idx = Math.floor(Math.random() * unlockedElements.length);
-  currentNextFruit.next = unlockedElements[idx];
+  // 选出新的 next 并扣除对应弹药
+  const nextIdx = selectNextElementFromLevelDeck();
+  currentNextFruit.next = nextIdx;
+  if (nextIdx !== -1) {
+    ammoRemaining[Fruits[nextIdx].name]--;
+  }
+  
+  updateUI();
 };
 
 const animationFruits: Array<{
@@ -367,6 +702,15 @@ function areOverlapping(idA: number, idB: number): boolean {
   const reaction = getReaction(nameA, nameB);
   if (!reaction) return false;
   
+  // 检查是否需要点燃/加热条件
+  if (reaction.requireHeat) {
+    const midX = (posA.x + posB.x) / 2;
+    const midY = (posA.y + posB.y) / 2;
+    if (!isInHeatWave(midX, midY)) {
+      return false; // 未点燃，不视为重叠可合成
+    }
+  }
+  
   const rA = Fruits[typeA].radius / Ratio;
   const rB = Fruits[typeB].radius / Ratio;
   const dx = posA.x - posB.x;
@@ -390,11 +734,42 @@ const doWithContactedFruits = () => {
     const topData = top.body.GetUserData();
     const nameA = Fruits[data.type].name;
     const nameB = Fruits[topData.type].name;
-    const reaction = getReaction(nameA, nameB);
+    let reaction = getReaction(nameA, nameB);
     if (!reaction) return;
     
-    const productType = Fruits.findIndex(f => f.name === reaction.products[0]);
+    let productType = Fruits.findIndex(f => f.name === reaction!.products[0]);
     if (productType === -1) return;
+    
+    const pos = bottom.body.GetPosition();
+    
+    // 动态氧气浓度判定分支：C + O2 反应
+    const isCombustionC = (nameA === 'C' && nameB === 'O2') || (nameA === 'O2' && nameB === 'C');
+    if (isCombustionC) {
+      const { carbonCount, oxygenCount, secondCarbonId } = getLocalCombustionContext(pos.x, pos.y, 120, minId, maxId);
+      if (oxygenCount === 1 && carbonCount >= 2 && secondCarbonId !== null) {
+        // 不充分燃烧：2C + O₂ → 2CO
+        const coType = Fruits.findIndex(f => f.name === 'CO');
+        if (coType !== -1) {
+          productType = coType;
+          reaction = {
+            equation: '2C + O₂ → 2CO',
+            products: ['CO', 'CO'],
+            type: '化合反应 / 氧化还原反应 (不充分燃烧)',
+            heat: 40
+          };
+          
+          // 额外消耗（销毁）第二个 C 元素小球
+          const secondC = fruits[secondCarbonId];
+          if (secondC) {
+            delete fruits[secondCarbonId];
+            world.DestroyBody(secondC.body);
+            app.stage.removeChild(secondC.sprite);
+            mergingFruitSet.delete(secondCarbonId);
+            pendingMerges.delete(secondCarbonId);
+          }
+        }
+      }
+    }
     
     bottom.body.DestroyFixture(bottom.body.GetFixtureList()!);
     bottom.body.CreateFixture(fruitFixtureDefs[productType]);
@@ -412,8 +787,61 @@ const doWithContactedFruits = () => {
     }
     playSound('/sounds/merge.mp3');
 
+    // 如果反应生成了多个产物 (例如置换反应生成了新盐和被置换出的金属)
+    if (reaction!.products.length > 1) {
+      const type2Name = reaction!.products[1];
+      const type2 = Fruits.findIndex(f => f.name === type2Name);
+      if (type2 !== -1) {
+        const newBodyDef = new b2.BodyDef();
+        newBodyDef.type = b2.dynamicBody;
+        // 稍微往斜上方偏移，防止两球直接卡住重叠
+        newBodyDef.position.Set(pos.x + 0.15, pos.y - 0.15);
+        
+        const newBody = world.CreateBody(newBodyDef);
+        newBody.CreateFixture(fruitFixtureDefs[type2]);
+        
+        const newId = fruitId++;
+        newBody.SetUserData({ type: type2, id: newId });
+        
+        const sprite2 = createSprite(type2);
+        app.stage.addChild(sprite2);
+        
+        fruits[newId] = { body: newBody, sprite: sprite2, spawnTime: Date.now() };
+        
+        // 给彼此施加一个反向的冲量，使其物理性弹开
+        newBody.ApplyLinearImpulse({ x: 0.1, y: -0.1 }, newBody.GetWorldCenter());
+        bottom.body.ApplyLinearImpulse({ x: -0.1, y: 0.1 }, bottom.body.GetWorldCenter());
+        
+        // 给副产物小球同样添加出生缩放动画
+        const targetScale = 1;
+        const startScale = 0.5;
+        sprite2.scale.set(startScale);
+        animationFruits.push({
+          sprite: sprite2,
+          targetScale,
+          currentScale: startScale,
+          progress: 0,
+        });
+
+        // 自动解锁至随机池
+        if (!unlockedElements.includes(type2)) {
+          unlockedElements.push(type2);
+        }
+      }
+    }
+
+    // 检查是否合成了本关目标元素
+    if (reaction!.products.includes(currentLevelTarget)) {
+      setTimeout(() => {
+        if (!gameOver) {
+          gameOver = true;
+          levelClearedCallback();
+        }
+      }, 500);
+    }
+
     // 记录反应
-    reactionHistory.push(reaction.equation);
+    reactionHistory.push(reaction!.equation);
     
     // 加入生成随机池
     if (!unlockedElements.includes(productType)) {
@@ -422,13 +850,12 @@ const doWithContactedFruits = () => {
     }
     
     // 物理及反应特效
-    const pos = bottom.body.GetPosition();
-    if (reaction.gasCount && reaction.gasType) {
-      const gasEl = Fruits.find(f => f.name === reaction.gasType);
-      spawnGasBubbles(pos.x, pos.y, reaction.gasCount, gasEl?.label || reaction.gasType);
+    if (reaction!.gasCount && reaction!.gasType) {
+      const gasEl = Fruits.find(f => f.name === reaction!.gasType);
+      spawnGasBubbles(pos.x, pos.y, reaction!.gasCount, gasEl?.label || reaction!.gasType);
     }
-    if (reaction.heat) {
-      triggerHeatWave(pos.x, pos.y, reaction.heat);
+    if (reaction!.heat) {
+      triggerHeatWave(pos.x, pos.y, reaction!.heat);
     }
 
     // 添加缩放动画
@@ -465,6 +892,9 @@ function checkOverlapAndEnqueueMerge() {
 }
 
 
+let lastTime = Date.now();
+let accumulator = 0;
+
 const loop = () => {
   const now = Date.now();
   pendingMerges.forEach((val, minId) => {
@@ -482,9 +912,16 @@ const loop = () => {
     }
   });
 
-  const physicsSubSteps = typeof wx !== 'undefined' ? 2 : 3;
-  for (let step = 0; step < physicsSubSteps; step += 1) {
+  // 方案一：Delta Time 物理更新
+  let delta = (now - lastTime) / 1000;
+  if (delta > 0.1) delta = 0.1; // 限制最大 delta，防止后台切回或卡顿导致穿透
+  lastTime = now;
+
+  accumulator += delta;
+
+  while (accumulator >= TimeStep) {
     world.Step(TimeStep, VelocityIterations, PositionIterations);
+    accumulator -= TimeStep;
   }
 
   checkOverlapAndEnqueueMerge();
@@ -509,7 +946,7 @@ const loop = () => {
   // 更新热力波
   for (let i = heatWaves.length - 1; i >= 0; i--) {
     const hw = heatWaves[i];
-    hw.progress += 0.04;
+    hw.progress += 0.012;
     if (hw.progress >= 1) {
       app.stage.removeChild(hw.graphics);
       heatWaves.splice(i, 1);
@@ -578,6 +1015,22 @@ const loop = () => {
   } catch (e) {
     dangerLine = null;
   }
+  
+  // 检查是否弹药用尽且无残留化学反应与活跃小球（失败判定）
+  const hasAwakeFruits = Object.keys(fruits).some(id => {
+    const f = fruits[id];
+    return f && f.body.IsAwake() && f.body.GetType() === b2.dynamicBody;
+  });
+  if (!gameOver && currentNextFruit.current === -1 && animationFruits.length === 0 && pendingMerges.size === 0 && contactedFruits.size === 0 && !hasAwakeFruits) {
+    const hasTarget = Object.keys(fruits).some(id => {
+      const f = fruits[id];
+      return f && Fruits[f.body.GetUserData().type].name === currentLevelTarget;
+    });
+    if (!hasTarget) {
+      gameOver = true;
+      levelFailedCallback('原料小球用尽，未能成功制备/提纯目标！');
+    }
+  }
 
   if (typeof wx !== 'undefined') {
     app.render();
@@ -599,50 +1052,97 @@ const tooFrequent = () => {
 export const init = () => {
   console.log('游戏初始化开始');
   const canvas = document.getElementsByTagName('canvas')[0];
-  const isWx = typeof wx !== 'undefined';
   const getScaleAndLeft = () => {
     if (isWx) {
       return {
         left: offsetX,
+        top: offsetY,
         scale: stageScale
       };
     }
-    const left = parseFloat(getComputedStyle(rootElement).marginLeft) || 0;
-    // @ts-ignore
-    const transformStr = rootElement.childNodes[0]?.style?.transform || '';
-    const scaleMatch = transformStr.match(/scale\(([^)]+)\)/);
-    const scale = scaleMatch ? parseFloat(scaleMatch[1]) : 1;
-    return { left, scale };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      left: rect.left,
+      top: rect.top,
+      scale: rect.width / Width
+    };
   };
 
-  canvas.addEventListener('touchmove', (event) => {
-    const { changedTouches } = event;
-    if (changedTouches.length !== 1) return;
-    const { left, scale } = getScaleAndLeft();
-    const { clientX } = changedTouches[0];
-    const newX = (clientX - left) / scale;
-    currentFruitSprite.x = newX;
-  });
-  canvas.addEventListener('touchend', (event) => {
-    if (tooFrequent()) return;
-    const { changedTouches } = event;
-    if (changedTouches.length !== 1) return;
-    const { left, scale } = getScaleAndLeft();
-    const { clientX } = changedTouches[0];
-    const newX = (clientX - left) / scale;
-    currentFruitSprite.x = Width / 2;
-    // @ts-ignore
-    createFruit(currentNextFruit.current, newX);
-  });
+  if (isWx) {
+    wx.onTouchMove((event: any) => {
+      if (currentNextFruit.current === -1) return;
+      const { changedTouches } = event;
+      if (changedTouches.length !== 1) return;
+      const { left, top, scale } = getScaleAndLeft();
+      const { clientX, clientY } = changedTouches[0];
+      const newY = (clientY - top) / scale;
+      if (newY < 120) return;
+      const newX = (clientX - left) / scale;
+      currentFruitSprite.x = newX;
+    });
+    wx.onTouchEnd((event: any) => {
+      if (currentNextFruit.current === -1) return;
+      if (tooFrequent()) return;
+      const { changedTouches } = event;
+      if (changedTouches.length !== 1) return;
+      const { left, top, scale } = getScaleAndLeft();
+      const { clientX, clientY } = changedTouches[0];
+      const newX = (clientX - left) / scale;
+      const newY = (clientY - top) / scale;
+      if (newY < 120) {
+        handleHUDClick(newX, newY);
+        return;
+      }
+      currentFruitSprite.x = Width / 2;
+      // @ts-ignore
+      createFruit(currentNextFruit.current, newX);
+    });
+  } else {
+    canvas.addEventListener('touchmove', (event) => {
+      if (currentNextFruit.current === -1) return;
+      const { changedTouches } = event;
+      if (changedTouches.length !== 1) return;
+      const { left, top, scale } = getScaleAndLeft();
+      const { clientX, clientY } = changedTouches[0];
+      const newY = (clientY - top) / scale;
+      if (newY < 120) return;
+      const newX = (clientX - left) / scale;
+      currentFruitSprite.x = newX;
+    });
+    canvas.addEventListener('touchend', (event) => {
+      if (currentNextFruit.current === -1) return;
+      if (tooFrequent()) return;
+      const { changedTouches } = event;
+      if (changedTouches.length !== 1) return;
+      const { left, top, scale } = getScaleAndLeft();
+      const { clientX, clientY } = changedTouches[0];
+      const newX = (clientX - left) / scale;
+      const newY = (clientY - top) / scale;
+      if (newY < 120) {
+        handleHUDClick(newX, newY);
+        return;
+      }
+      currentFruitSprite.x = Width / 2;
+      // @ts-ignore
+      createFruit(currentNextFruit.current, newX);
+    });
+  }
   canvas.addEventListener('mousemove', (event) => {
+    if (currentNextFruit.current === -1) return;
     if ('ontouchend' in window) return;
-    const { offsetX } = event;
+    const { offsetX, offsetY } = event;
+    if (offsetY < 120) return;
     currentFruitSprite.x = offsetX;
   });
   canvas.addEventListener('click', (event) => {
+    if (currentNextFruit.current === -1) return;
     if ('ontouchend' in window) return;
     if (tooFrequent()) return;
-    const { offsetX } = event;
+    const { offsetX, offsetY } = event;
+    if (offsetY < 120) {
+      handleHUDClick(offsetX, offsetY);
+      return;
+    }
     currentFruitSprite.x = offsetX;
     createFruit(currentNextFruit.current, offsetX);
   });
@@ -655,6 +1155,9 @@ export const init = () => {
 
   app.stage.addChild(currentFruitSprite);
   // 不把 nextFruitSprite 加入舞台，顶部不再显示下一个水果
+  
+  createHUD();
+  updateHUD();
 
   // try {
   //   if (Graphics) {
@@ -670,7 +1173,7 @@ export const init = () => {
   console.log(`app.stage子元素数量: ${app.stage.children.length}`);
   console.log(`app.stage尺寸: width=${app.stage.width}, height=${app.stage.height}`);
 
-  // 同种水果：关碰撞响应 + 沿接触法线抵消分离速度，实现“不弹、有点粘”
+  // 可反应小球：关碰撞响应 + 沿接触法线抵消分离速度，实现“粘住并反应”
   const worldManifold = new (b2 as any).WorldManifold();
   const tempVec = new (b2 as any).Vec2();
   b2.ContactListener.prototype.PreSolve = (contact: any) => {
@@ -678,7 +1181,32 @@ export const init = () => {
     const bodyB = contact.GetFixtureB().GetBody();
     const a = bodyA.GetUserData();
     const b = bodyB.GetUserData();
-    if (a.type !== b.type || a.type >= 10) return;
+    if (!a || !b || a.type === undefined || b.type === undefined || a.type < 0 || b.type < 0) return;
+    
+    const nameA = Fruits[a.type].name;
+    const nameB = Fruits[b.type].name;
+    const reaction = getReaction(nameA, nameB);
+    if (!reaction) return;
+    
+    // 如果反应需要点燃/加热条件，且碰撞点不在热力波中，则直接返回（保持正常物理碰撞弹开）
+    if (reaction.requireHeat) {
+      contact.GetWorldManifold(worldManifold);
+      const points = worldManifold.points;
+      if (points && points[0]) {
+        if (!isInHeatWave(points[0].x, points[0].y)) {
+          return;
+        }
+      } else {
+        const posA = bodyA.GetPosition();
+        const posB = bodyB.GetPosition();
+        const midX = (posA.x + posB.x) / 2;
+        const midY = (posA.y + posB.y) / 2;
+        if (!isInHeatWave(midX, midY)) {
+          return;
+        }
+      }
+    }
+    
     const minId = Math.min(a.id, b.id);
     const maxId = Math.max(a.id, b.id);
     contact.GetWorldManifold(worldManifold);
@@ -691,6 +1219,7 @@ export const init = () => {
     bodyA.SetLinearVelocity(tempVec);
     (b2 as any).Vec2.SubVV(vB, (b2 as any).Vec2.MulSV(dotB, normal, tempVec), tempVec);
     bodyB.SetLinearVelocity(tempVec);
+    
     if (mergingFruitSet.has(minId) || mergingFruitSet.has(maxId)) {
       contact.SetEnabled(false);
       return;
